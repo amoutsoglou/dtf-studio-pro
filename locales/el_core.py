@@ -73,4 +73,32 @@ EL = {
 
     # app.py
     "Unexpected error:\n{err}": "Απρόσμενο σφάλμα:\n{err}",
+
+    # image halftone (core/screen.py)
+    "Image halftone": "Halftone εικόνας",
+    "Image halftone is ignored while the retro look is on (retro is already dots).":
+        "Το halftone εικόνας αγνοείται όσο είναι ενεργό το retro (το retro είναι ήδη κουκκίδες).",
+
+    # main window - image halftone section
+    "Image halftone (break the image into dots)": "Halftone εικόνας (σπάσιμο σε κουκκίδες)",
+    "Screen": "Raster",
+    "Off (RIP screens the colours)": "Κλειστό (το RIP κάνει το raster)",
+    "CMYK dots (4 angles, classic print)": "CMYK κουκκίδες (4 γωνίες, κλασική εκτύπωση)",
+    "CMYK grain (stochastic FM)": "CMYK κόκκος (στοχαστικό FM)",
+    "Mono (one ink, comic/vintage)": "Μονόχρωμο (ένα μελάνι, comic/vintage)",
+    "The colours themselves become dots: every CMYK value is 0 or 100%.\n"
+    "Written as DeviceCMYK, the RIP prints the dots as they are.":
+        "Τα ίδια τα χρώματα γίνονται κουκκίδες: κάθε τιμή CMYK είναι 0 ή 100%.\n"
+        "Γράφεται ως DeviceCMYK, το RIP τυπώνει τις κουκκίδες όπως είναι.",
+    "Low = big visible dots (pop-art). 25-35 = clearly visible, 45+ = fine.":
+        "Χαμηλό = μεγάλες ορατές κουκκίδες (pop-art). 25-35 = καθαρά ορατές, 45+ = λεπτές.",
+    "Angle (K)": "Γωνία (K)",
+    "Black angle. C = K−30°, M = K+30°, Y = K−45° (no moiré).":
+        "Γωνία μαύρου. C = K−30°, M = K+30°, Y = K−45° (χωρίς moiré).",
+    "Organic/irregular dot edges (vintage). 0 = clean.":
+        "Οργανικές/ακανόνιστες άκρες κουκκίδας (vintage). 0 = καθαρές.",
+    "Minimum dot": "Ελάχιστη κουκκίδα",
+    "Lighter tones than this get no dot: clean highlights, no lonely specks.":
+        "Πιο ανοιχτοί τόνοι δεν παίρνουν κουκκίδα: καθαρά φωτεινά, χωρίς μοναχικές τελείες.",
+    "Mono ink": "Μελάνι μονόχρωμου",
 }

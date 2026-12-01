@@ -32,6 +32,7 @@ class Separation:
     paths_mm: List[np.ndarray] = field(default_factory=list)
     channel_key: str = ""
     note: str = ""
+    cmyk: Optional[np.ndarray] = None      # pre-screened CMYK uint8 (image halftone)
 
     def coverage_mm2(self, dpi: int) -> float:
         px = (25.4 / dpi) ** 2
@@ -87,6 +88,8 @@ def _prepare(path_or_rgba, s: JobSettings, extra_pad_mm: float = 0.0) -> np.ndar
 def _flip(sep: Separation) -> Separation:
     if sep.rgba is not None:
         sep.rgba = mirror_horizontal(sep.rgba)
+    if sep.cmyk is not None:
+        sep.cmyk = np.ascontiguousarray(sep.cmyk[:, ::-1])
     if sep.mask is not None:
         sep.mask = mirror_horizontal(sep.mask)
     return sep
@@ -198,6 +201,10 @@ def build_print(src, s: JobSettings, back_src=None,
     rgb = rgba[..., :3]
     # ink alpha: with retro it is already dots (no second halftone)
     ink_alpha = rgba[..., 3] if retro is not None else None
+    screen_on = s.hti_mode != "none" and retro is None and s.mode != "double"
+    if s.hti_mode != "none" and retro is not None:
+        warn.append(tr("Image halftone is ignored while the retro look is on (retro is already dots)."))
+    scr = None
 
     seps: List[Separation] = []
     shape = art
@@ -211,19 +218,27 @@ def build_print(src, s: JobSettings, back_src=None,
             L = _lum(rgb)
             lo, soft = s.knockout_level, max(1e-3, s.knockout_soft)
             a *= np.clip((L - lo) / soft, 0, 1)
-        if ink_alpha is not None:
+        cmyk = None
+        if screen_on:
+            prog("Image halftone", 0.35)
+            from core.screen import screen_image
+            scr = screen_image(rgb, np.where(a > s.alpha_threshold, a, 0), s)
+            a_out = scr.ink.astype(np.float32)
+            rgb = scr.rgb
+            cmyk = scr.cmyk
+        elif ink_alpha is not None:
             a_out = ((ink_alpha > 0.5) & (a > 0.5)).astype(np.float32)
         elif s.halftone_alpha:
             a_out = _ht(a, s, 0.97).astype(np.float32)
         else:
             a_out = (a > 0.5).astype(np.float32)
         color = np.dstack([rgb, a_out]).astype(np.float32)
-        seps.append(Separation("CMYK", "rgb", rgba=color, channel_key="CMYK"))
+        seps.append(Separation("CMYK", "rgb", rgba=color, channel_key="CMYK", cmyk=cmyk))
         if s.white_enabled:
-            # white under every colour dot; choke only on the outer outline
+            # white under every colour dot (fabric shows between dots); choke only on the outer outline
             sil = apply_choke(a > s.alpha_threshold, s.white_choke_mm, s.dpi)
             wm = (a_out > 0.5) & sil
-            if not s.halftone_alpha and ink_alpha is None:
+            if not s.halftone_alpha and ink_alpha is None and scr is None:
                 wm = remove_specks(wm, 0.02, s.dpi)
             seps.append(Separation("White", "spot", mask=wm, spot=s.spot_white,
                                    tint=s.white_tint / 100.0, channel_key="W",
@@ -279,7 +294,16 @@ def build_print(src, s: JobSettings, back_src=None,
                                    tint=s.white_tint / 100.0, channel_key="W",
                                    note=tr("{n} pass(es) in the RIP", n=s.white_passes)))
         color = rgba.copy()
-        if ink_alpha is not None:
+        cmyk = None
+        if screen_on:
+            prog("Image halftone", 0.35)
+            from core.screen import screen_image
+            scr = screen_image(rgb, np.where(art, alpha, 0), s)
+            color[..., :3] = scr.rgb
+            ink = scr.ink & art
+            color[..., 3] = ink
+            cmyk = scr.cmyk * ink[..., None].astype(np.uint8)
+        elif ink_alpha is not None:
             color[..., 3] = np.where(art, ink_alpha, 0)
         elif s.halftone_alpha:
             # UV halftone: shadows/glow as dots (AM/FM), firm edge without feathering
@@ -287,7 +311,7 @@ def build_print(src, s: JobSettings, back_src=None,
             color[..., 3] = np.where(art, dots, 0)
         else:
             color[..., 3] = np.where(art, alpha, 0)
-        seps.append(Separation("CMYK", "rgb", rgba=color, channel_key="CMYK"))
+        seps.append(Separation("CMYK", "rgb", rgba=color, channel_key="CMYK", cmyk=cmyk))
 
         if s.is_relief:
             prog("Computing relief", 0.45)
@@ -363,7 +387,7 @@ def export_result(res: PrintResult, out_pdf: str, layout: Optional[str] = None,
     s = res.settings
     layout = layout or s.layout
     layers = [Layer(name=sp.name, kind=sp.kind, rgba=sp.rgba, mask=sp.mask, spot=sp.spot,
-                    tint=sp.tint, paths_mm=sp.paths_mm, channel_key=sp.channel_key)
+                    tint=sp.tint, paths_mm=sp.paths_mm, channel_key=sp.channel_key, cmyk=sp.cmyk)
               for sp in res.separations]
     # Spot tint override from the Output form (if >0 Flexi Ink Manager keeps this)
     if s.spot_white_override_pct > 0:
@@ -416,7 +440,9 @@ def composite_preview(res: PrintResult, max_side: int = 1000, show_white=True,
     def rs(a, nearest=False):
         a = a.astype(np.float32)
         if a.shape[1] != nw:
-            a = cv2.resize(a, (nw, nh), interpolation=cv2.INTER_AREA)
+            # small shrink: nearest keeps the halftone dots sharp; large shrink: average
+            ip = cv2.INTER_NEAREST if (nearest or sc >= 0.5) else cv2.INTER_AREA
+            a = cv2.resize(a, (nw, nh), interpolation=ip)
         return a
 
     img = np.empty((nh, nw, 3), np.float32)

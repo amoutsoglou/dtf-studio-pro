@@ -132,7 +132,8 @@ class ImageViewer(tk.Canvas):
         crop = self.img.crop((x0, y0, x1, y1))
         tw = max(1, int(round((x1 - x0) * self.zoom)))
         th = max(1, int(round((y1 - y0) * self.zoom)))
-        res = Image.NEAREST if self.zoom >= 2 else Image.BILINEAR
+        # >= 100%: nearest (sharp halftone dots), below: smooth
+        res = Image.NEAREST if self.zoom >= 1 else Image.BILINEAR
         if tw * th > 12e6:
             return
         crop = crop.resize((tw, th), res)

@@ -115,6 +115,7 @@ class Layer:
     paths_mm: List[np.ndarray] = field(default_factory=list)   # for cut
     texts: List[Tuple[float, float, float, str]] = field(default_factory=list)  # (x_mm, y_mm, size_pt, text)
     channel_key: str = ""              # for detecting duplicate channels
+    cmyk: Optional[np.ndarray] = None  # pre-screened CMYK uint8 [H,W,4] (written as-is, DeviceCMYK)
 
     def key(self):
         """RIP channel: layers with the same key merge into one pass if on the same page."""
@@ -221,6 +222,17 @@ class _Writer:
         self.ocgs.append((n, name))
         return n
 
+    def image_cmyk_screened(self, cmyk: np.ndarray, alpha: np.ndarray) -> int:
+        """Pre-screened CMYK (only 0/100%): DeviceCMYK so the RIP does not re-convert it,
+        1-bit mask so only the dots are printed."""
+        h, w = cmyk.shape[:2]
+        m = self.doc.stream(f"/Type /XObject /Subtype /Image /Width {w} /Height {h} "
+                            f"/ImageMask true /BitsPerComponent 1 /Decode [1 0]",
+                            np.packbits(alpha > 0.5, axis=1).tobytes())
+        d = (f"/Type /XObject /Subtype /Image /Width {w} /Height {h} /ColorSpace /DeviceCMYK "
+             f"/BitsPerComponent 8 /Interpolate false /Mask {m} 0 R")
+        return self.doc.stream(d, np.ascontiguousarray(cmyk, dtype=np.uint8).tobytes())
+
     def image_rgb(self, rgba: np.ndarray) -> int:
         a = rgba
         if a.dtype != np.uint8:
@@ -264,7 +276,13 @@ class _Writer:
         ops = [f"/OC /oc{idx} BDC", "q"]
         W, H = _fmt(self.W), _fmt(self.H)
         if L.kind == "rgb":
-            im = self.image_rgb(L.rgba)
+            if L.cmyk is not None:
+                al = L.rgba[..., 3] if L.rgba is not None else L.cmyk.any(-1)
+                if al.dtype == np.uint8:
+                    al = al / 255.0
+                im = self.image_cmyk_screened(L.cmyk, al)
+            else:
+                im = self.image_rgb(L.rgba)
             res.setdefault("XObject", {})[f"Im{idx}"] = im
             # overprint: the CMYK image does NOT knock out the spots (White) underneath
             res.setdefault("ExtGState", {})["GSop"] = self.gs_op

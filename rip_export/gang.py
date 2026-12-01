@@ -141,22 +141,29 @@ def build_gang(paths: List[str], copies: List[int], s,
     color = np.zeros((H, roll, 4), np.float32)
     white = np.zeros((H, roll), bool)
     art = np.zeros((H, roll), bool)
+    screened = sub.hti_mode != "none" and not sub.retro_enabled
+    cmyk = np.zeros((H, roll, 4), np.uint8) if screened else None
     for pl in places:
         r = built[pl.item]
-        c = next(x for x in r.separations if x.kind == "rgb").rgba
+        csep = next(x for x in r.separations if x.kind == "rgb")
+        c, ck = csep.rgba, csep.cmyk
         wsep = [x for x in r.separations if x.kind == "spot"]
         wm = wsep[0].mask if wsep else np.zeros(c.shape[:2], bool)
         am = r.art_mask
         if pl.rotated:
             c, wm, am = np.rot90(c), np.rot90(wm), np.rot90(am)
+            ck = np.rot90(ck) if ck is not None else None
         ys, xs = slice(pl.y, pl.y + pl.h), slice(pl.x, pl.x + pl.w)
         reg = color[ys, xs]
         a = c[..., 3:4]
         reg[..., :3] = reg[..., :3] * (1 - a) + c[..., :3] * a
         reg[..., 3:4] = np.maximum(reg[..., 3:4], a)
+        if cmyk is not None and ck is not None:
+            on = a[..., 0] > 0.5
+            cmyk[ys, xs][on] = ck[on]
         white[ys, xs] |= wm
         art[ys, xs] |= am
-    seps = [Separation("CMYK", "rgb", rgba=color, channel_key="CMYK")]
+    seps = [Separation("CMYK", "rgb", rgba=color, channel_key="CMYK", cmyk=cmyk)]
     if s.white_enabled:
         seps.append(Separation("White", "spot", mask=white, spot=s.spot_white,
                                tint=s.white_tint / 100.0, channel_key="W"))
@@ -165,6 +172,8 @@ def build_gang(paths: List[str], copies: List[int], s,
         for x in seps:
             if x.rgba is not None:
                 x.rgba = mirror_horizontal(x.rgba)
+            if x.cmyk is not None:
+                x.cmyk = np.ascontiguousarray(x.cmyk[:, ::-1])
             if x.mask is not None:
                 x.mask = mirror_horizontal(x.mask)
     used = sum(p.w * p.h for p in places)

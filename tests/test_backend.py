@@ -279,6 +279,34 @@ def main():
     rd2 = build_print(art, sdr)
     check(rd2.separations[0].rgba[..., 3].mean() > 0.01, "retro DTF")
 
+    print("halftone εικόνας (CMYK / FM / mono)")
+    from core.screen import screen_image
+    st = JobSettings(); st.dpi = 300; st.dot_gain = 0; st.hti_min_dot = 0
+    for md in ("cmyk", "fm", "mono"):
+        st.hti_mode = md
+        errs = []
+        for g in (0.25, 0.5, 0.75):
+            r_ = screen_image(np.full((240, 240, 3), g, np.float32), np.ones((240, 240), np.float32), st)
+            check(set(np.unique(r_.cmyk).tolist()) <= {0, 255}, f"{md}: μόνο 0/100% ({g})")
+            if md == "mono":
+                errs.append(abs(float(r_.rgb.mean()) - g))
+            else:
+                from core.screen import _to_cmyk
+                want = _to_cmyk(np.full((1, 1, 3), g, np.float32))[0, 0]
+                errs.append(float(np.abs(r_.cmyk.mean((0, 1)) / 255 - want).max()))
+        check(max(errs) < 0.03, f"{md}: κάλυψη πλακών = ζητούμενη ({max(errs):.3f})")
+    for md in ("sticker", "dtf"):
+        sh = apply_mode_defaults(JobSettings(), md); sh.width_cm = 0; sh.height_cm = 0
+        sh.hti_mode = "cmyk"; sh.hti_lpi = 25
+        rh2 = build_print(art, sh)
+        cs = next(x for x in rh2.separations if x.kind == "rgb")
+        check(cs.cmyk is not None and cs.cmyk.shape[:2] == cs.rgba.shape[:2], f"{md}: pre-screened CMYK")
+        if md == "dtf":
+            wm2 = next(x for x in rh2.separations if x.name == "White").mask
+            check(not (wm2 & ~(cs.rgba[..., 3] > 0.5)).any(), "dtf: λευκό μόνο κάτω από κουκκίδες")
+        f2 = export_result(rh2, os.path.join(OUT, f"hti_{md}.pdf"), pngs=False)
+        check(b"/DeviceCMYK" in open(f2[0], "rb").read(), f"{md}: PDF DeviceCMYK")
+
     print(f"\nΑποτελέσματα στο {OUT}")
     print("ΑΠΟΤΥΧΙΕΣ:", check.fails)
     return check.fails

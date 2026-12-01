@@ -69,6 +69,16 @@ class JobSettings:
     ht_roughness: float = 0.0      # 0..100 organic dot edges
     dot_gain: float = 12.0         # %
 
+    # Image halftone: the colours themselves become dots (pre-screened CMYK)
+    hti_mode: str = "none"         # none/cmyk/fm/mono
+    hti_lpi: float = 30.0
+    hti_angle: float = 45.0        # K angle; C/M/Y are offset from it
+    hti_shape: str = "round"
+    hti_roughness: float = 0.0
+    hti_contrast: float = 0.0      # -50..50
+    hti_min_dot: float = 3.0       # % below this -> no dot (clean highlights)
+    hti_color: str = "#000000"     # mono ink colour
+
     # 1-4 colour retro look (image effect before separation)
     retro_enabled: bool = False
     retro_inks: int = 2

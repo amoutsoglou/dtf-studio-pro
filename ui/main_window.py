@@ -427,6 +427,25 @@ class MainWindow:
     def _tab_retro(self):
         p = self._scroll_tab("Retro / Texture")
         F = self.form
+        sec = F.section(p, "Image halftone (break the image into dots)")
+        F.choice(sec, "hti_mode", "Screen", [("none", "Off (RIP screens the colours)"),
+                                              ("cmyk", "CMYK dots (4 angles, classic print)"),
+                                              ("fm", "CMYK grain (stochastic FM)"),
+                                              ("mono", "Mono (one ink, comic/vintage)")],
+                 tip="The colours themselves become dots: every CMYK value is 0 or 100%.\n"
+                     "Written as DeviceCMYK, the RIP prints the dots as they are.")
+        F.num(sec, "hti_lpi", "LPI", 5, 85, 1, integer=True,
+              tip="Low = big visible dots (pop-art). 25-35 = clearly visible, 45+ = fine.")
+        F.num(sec, "hti_angle", "Angle (K)", 0, 90, 0.5, unit="°",
+              tip="Black angle. C = K−30°, M = K+30°, Y = K−45° (no moiré).")
+        F.choice(sec, "hti_shape", "Shape / pattern", SHAPE_LABELS)
+        F.num(sec, "hti_roughness", "Roughness", 0, 100, 1, unit="%", integer=True,
+              tip="Organic/irregular dot edges (vintage). 0 = clean.")
+        F.num(sec, "hti_contrast", "Contrast", -50, 50, 1, integer=True)
+        F.num(sec, "hti_min_dot", "Minimum dot", 0, 20, 0.5, unit="%",
+              tip="Lighter tones than this get no dot: clean highlights, no lonely specks.")
+        F.text(sec, "hti_color", "Mono ink", color=True)
+
         sec = F.section(p, "Retro look 1-4 colors")
         F.check(sec, "retro_enabled", "Enabled (image to 1-4 inks + paper)",
                 tip="The image is recoloured like an old screen/offset print with few colors. Printed as CMYK.")
@@ -536,6 +555,9 @@ class MainWindow:
         for key in ("vtex_enabled", "vtex_pattern", "vtex_source", "vtex_coverage", "vtex_lpi",
                     "vtex_angle", "vtex_roughness", "vtex_passes"):
             self.form.enable(key, vtex_ok)
+        for key in ("hti_mode", "hti_lpi", "hti_angle", "hti_shape", "hti_roughness", "hti_contrast",
+                    "hti_min_dot", "hti_color"):
+            self.form.enable(key, s.mode not in ("double", "calib"))
         # Sections/titles: DTF has no varnish, UV has no knockout
         self.nb_set.tab(1, text=tr("White / Varnish") if not is_dtf else tr("White / Halftone"))
         if is_dtf:
@@ -645,7 +667,9 @@ class MainWindow:
             s.width_cm = w / s.dpi * 2.54
         from core.transform import target_size_px
         tw, th = target_size_px((h, w), s.width_cm, s.height_cm, s.dpi)
-        scale = min(1.0, PREVIEW_MAX_PX / max(tw, th))
+        # image halftone / retro: higher preview resolution so the dots are real dots
+        lim = PREVIEW_MAX_PX * (1.6 if (s.hti_mode != "none" or s.retro_enabled) else 1.0)
+        scale = min(1.0, lim / max(tw, th))
         s.dpi = max(30, int(s.dpi * scale))
         s.export_pngs = False
         return s
