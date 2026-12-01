@@ -79,6 +79,19 @@ def main():
     app.s.size_lock_ratio = False
     print("κλείδωμα αναλογίας / mm: OK")
 
+    # retro + υφή βερνικιού από τη φόρμα
+    app.result = None
+    app.form.vars["retro_enabled"].set(True)
+    app.form._commit("retro_enabled")
+    app.form.vars["vtex_enabled"].set(True)
+    app.form._commit("vtex_enabled")
+    wait(lambda: app.result is not None and app.result.settings.retro_enabled and app.result.settings.vtex_enabled)
+    assert app.result is not None and any("texture" in sp.name for sp in app.result.separations), "retro/vtex GUI"
+    for k in ("retro_enabled", "vtex_enabled"):
+        app.form.vars[k].set(False)
+        app.form._commit(k)
+    print("retro / υφή βερνικιού: OK")
+
     # αλλαγή ρύθμισης από φόρμα
     app.form.vars["relief_height_mm"].set(0.8)
     app.form._commit("relief_height_mm")

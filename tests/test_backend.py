@@ -246,6 +246,39 @@ def main():
     sl = apply_mode_defaults(apply_mode_defaults(JobSettings(), "calib"), "sticker")
     check(sl.layout == "single", f"layout μετά από calib -> sticker: {sl.layout}")
 
+    print("retro / μοτίβα")
+    for shp in ("cross", "dash", "wave", "crosswave", "dashwave", "circles"):
+        errs = [abs(float(apply_halftone(np.full((300, 300), c, np.float32), "am", 30, 15, shp, 720).mean()) - c)
+                for c in (0.1, 0.5, 0.9)]
+        check(max(errs) < 0.03, f"μοτίβο {shp}: max σφάλμα κάλυψης {max(errs):.3f}")
+    errs = [abs(float(apply_halftone(np.full((300, 300), c, np.float32), "am", 45, 22.5, "round", 720,
+                                     roughness=60).mean()) - c) for c in (0.2, 0.5, 0.8)]
+    check(max(errs) < 0.03, f"τραχύτητα: τόνος διατηρείται ({max(errs):.3f})")
+    from core.retro import build_lut, lut_lookup, hex_rgb, stack
+    inks = [hex_rgb("#1d2a4a"), hex_rgb("#d8452b")]
+    paper = hex_rgb("#f3ead8")
+    lut = build_lut(paper, inks, 0.6, False)
+    px = np.array([[[0.85, 0.27, 0.17], [0.95, 0.92, 0.85]]], np.float32)
+    cv = lut_lookup(px, lut)
+    check(cv[0, 0, 1] > 0.7 and cv[0, 0, 0] < 0.3, f"LUT: κόκκινο -> μελάνι 2 ({cv[0, 0]})")
+    check(cv[0, 1].max() < 0.2, f"LUT: χαρτί -> χωρίς μελάνι ({cv[0, 1]})")
+    sr = apply_mode_defaults(JobSettings(), "sticker"); sr.width_cm = 0; sr.height_cm = 0
+    sr.retro_enabled = True; sr.retro_inks = 3; sr.retro_dust = 40; sr.retro_drift_mm = 0.3
+    sr.vtex_enabled = True; sr.vtex_pattern = "wave"; sr.vtex_passes = 2; sr.border_style = "none"
+    rr = build_print(art, sr)
+    names = [x.name for x in rr.separations]
+    check(sum("texture" in n for n in names) == 2 and "retro_coverage_pct" in rr.stats,
+          f"retro sticker: {names}")
+    cm = next(x for x in rr.separations if x.kind == "rgb").rgba
+    wmk = next(x for x in rr.separations if x.name == "White").mask
+    inkm = cm[..., 3] > 0.5
+    check(float((wmk & ~inkm).sum()) / max(1, wmk.sum()) < 0.01, "retro: λευκό μόνο κάτω από μελάνι")
+    export_result(rr, os.path.join(OUT, "retro.pdf"), pngs=False)
+    sdr = apply_mode_defaults(JobSettings(), "dtf"); sdr.width_cm = 0; sdr.height_cm = 0
+    sdr.retro_enabled = True; sdr.retro_pattern = "cross"
+    rd2 = build_print(art, sdr)
+    check(rd2.separations[0].rgba[..., 3].mean() > 0.01, "retro DTF")
+
     print(f"\nΑποτελέσματα στο {OUT}")
     print("ΑΠΟΤΥΧΙΕΣ:", check.fails)
     return check.fails

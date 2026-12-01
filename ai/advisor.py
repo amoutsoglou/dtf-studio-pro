@@ -28,7 +28,8 @@ ALLOWED = {
 ENUMS = {
     "relief_source": ("hybrid", "volume", "luma", "detail", "edges"),
     "ht_mode": ("am", "fm", "bayer", "threshold"),
-    "ht_shape": ("round", "ellipse", "square", "line"),
+    "ht_shape": ("round", "ellipse", "square", "line", "cross", "dash", "wave", "crosswave",
+                 "dashwave", "circles"),
     "bg_mode": ("none", "auto", "white", "black"),
     "border_style": ("white", "clear", "none"),
 }

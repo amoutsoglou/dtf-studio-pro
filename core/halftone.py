@@ -150,10 +150,12 @@ def _am_threshold(h: int, w: int, lpi: float, angle: float, shape: HalftoneShape
     cell = max(2.0, dpi / max(1.0, lpi))
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
     if roughness > 0:
-        amp = cell * 0.45 * float(roughness) / 100.0
-        per = max(3.0, cell * 0.9)
-        xx = xx + smooth_noise(h, w, per, seed + 11) * amp
-        yy = yy + smooth_noise(h, w, per, seed + 23) * amp
+        # μικρή κλίμακα = κουρελιασμένες άκρες, μεγάλη κλίμακα = ελαφριά «κυματιστή» θέση
+        r = float(roughness) / 100.0
+        fine, coarse = max(2.0, cell * 0.35), max(4.0, cell * 3.0)
+        a_f, a_c = cell * 0.10 * r, cell * 0.12 * r
+        xx = xx + smooth_noise(h, w, fine, seed + 11) * a_f + smooth_noise(h, w, coarse, seed + 13) * a_c
+        yy = yy + smooth_noise(h, w, fine, seed + 23) * a_f + smooth_noise(h, w, coarse, seed + 29) * a_c
     if shape == HalftoneShape.CIRCLES:
         # ομόκεντροι κύκλοι από το κέντρο της εικόνας
         u = np.zeros_like(xx)

@@ -26,6 +26,7 @@ from ui.widgets.form import SettingsForm, ScrollFrame, Tooltip
 from ui.widgets.viewer import ImageViewer
 from ui.threads import post, start_pump
 from ui.theme import LINK, DIM, WIDGET, PANEL, FG
+from core.halftone import SHAPE_LABELS
 
 APP_TITLE = "DTF Studio Pro"
 PREVIEW_MAX_PX = 1400
@@ -147,6 +148,7 @@ class MainWindow:
         self._tab_sticker()
         self._tab_relief()
         self._tab_output()
+        self._tab_retro()
         # αρχική ορατότητα spot_cut
         rows = self.form.rows.get("spot_cut")
         if rows:
@@ -306,8 +308,10 @@ class MainWindow:
                                              ("bayer", "Bayer"), ("threshold", "Κατώφλι")])
         F.num(sec, "ht_lpi", "LPI", 20, 85, 1, integer=True, tip="Grando: 45 LPI.")
         F.num(sec, "ht_angle", "Γωνία", 0, 90, 0.5, unit="°")
-        F.choice(sec, "ht_shape", "Σχήμα", [("round", "Στρογγυλό"), ("ellipse", "Έλλειψη"),
-                                            ("square", "Τετράγωνο"), ("line", "Γραμμές")])
+        F.choice(sec, "ht_shape", "Σχήμα / μοτίβο", SHAPE_LABELS,
+                 tip="Κουκκίδες ή μοτίβα (γραμμές, κύματα, σταυρωτά…). Ισχύει μόνο για AM.")
+        F.num(sec, "ht_roughness", "Τραχύτητα", 0, 100, 1, unit="%", integer=True,
+              tip="Οργανικές/ακανόνιστες άκρες κουκκίδων (vintage). Κρύβει και το moiré. 0 = καθαρές.")
         F.num(sec, "dot_gain", "Dot gain", 0, 30, 0.5, unit="%", tip="Αντιστάθμιση. Grando: 12%.")
         F.check(sec, "white_soft_edges", "Halftone στις άκρες του λευκού",
                 tip="Μαλακή μετάβαση λευκού στα όρια αντί σκληρής γραμμής.")
@@ -401,6 +405,56 @@ class MainWindow:
                                 highlightthickness=1, highlightbackground="#3a3b44")
         self.seq_text.grid(column=0, columnspan=3, sticky="ew")
 
+    def _tab_retro(self):
+        p = self._scroll_tab("Retro / Υφή")
+        F = self.form
+        sec = F.section(p, "Retro look 1–4 χρωμάτων")
+        F.check(sec, "retro_enabled", "Ενεργό (εικόνα σε 1–4 μελάνια + χαρτί)",
+                tip="Η εικόνα ξαναχρωματίζεται σαν παλιό τύπωμα μεταξοτυπίας/offset με λίγα χρώματα. "
+                    "Τυπώνεται ως CMYK.")
+        F.num(sec, "retro_inks", "Πλήθος μελανιών", 1, 4, 1, integer=True)
+        for i in range(1, 5):
+            F.text(sec, f"retro_ink{i}", f"Μελάνι {i}", color=True)
+        F.text(sec, "retro_paper", "Χαρτί / φόντο", color=True,
+               tip="Χρώμα υποστρώματος. Δεν τυπώνεται (εκτός αν ενεργοποιήσεις το παρακάτω).")
+        F.check(sec, "retro_print_paper", "Τύπωσε και το χρώμα χαρτιού",
+                tip="Για υπόστρωμα που δεν έχει το χρώμα του χαρτιού: τυπώνεται όλη η επιφάνεια.")
+        F.choice(sec, "retro_sep", "Διαχωρισμός", [("match", "Ταίριασμα χρώματος"),
+                                                    ("tint", "Ζώνες φωτεινότητας (duotone)")])
+        F.check(sec, "retro_auto_sort", "Αυτόματη σειρά μελανιών",
+                tip="Ανοιχτά πρώτα, σκούρα από πάνω. Σε σκούρο χαρτί το πρώτο γίνεται καλυπτική βάση.")
+        F.check(sec, "retro_opaque_first", "Πρώτο μελάνι καλυπτικό")
+        F.num(sec, "retro_multiply", "Διαφάνεια μελανιών", 0, 100, 1, unit="%", integer=True,
+              tip="100 = τα χρώματα αναμειγνύονται (overprint), 0 = το καθένα σκεπάζει το από κάτω.")
+        F.choice(sec, "retro_pattern", "Μοτίβο", SHAPE_LABELS + [("fm", "FM (κόκκος)"), ("solid", "Συμπαγές")])
+        F.num(sec, "retro_lpi", "LPI", 5, 85, 1, integer=True, tip="Χαμηλό = μεγάλες ορατές κουκκίδες (retro).")
+        F.num(sec, "retro_angle", "Γωνία", 0, 90, 0.5, unit="°",
+              tip="Κάθε μελάνι παίρνει δική του γωνία (απόσταση 90°/N ή 180°/N για γραμμές).")
+        F.num(sec, "retro_roughness", "Τραχύτητα", 0, 100, 1, unit="%", integer=True)
+        F.num(sec, "retro_brightness", "Φωτεινότητα", -50, 50, 1, integer=True)
+        F.num(sec, "retro_contrast", "Αντίθεση", -50, 50, 1, integer=True)
+        F.num(sec, "retro_fade", "Ξεθώριασμα", 0, 100, 1, unit="%", integer=True)
+        F.num(sec, "retro_dust", "Σκόνη / γρατζουνιές", 0, 100, 1, unit="%", integer=True)
+        F.num(sec, "retro_grain", "Κόκκος χαρτιού", 0, 100, 1, unit="%", integer=True,
+              tip="Φαίνεται μόνο αν τυπώνεται το χρώμα χαρτιού.")
+        F.num(sec, "retro_drift_mm", "Μετατόπιση πλακών", 0, 3, 0.05, unit="mm",
+              tip="Ψεύτικη κακή εγγραφή (misregistration) για εφέ. 0 = ακριβές.")
+        F.num(sec, "retro_seed", "Seed τυχαιότητας", 0, 999, 1, integer=True)
+
+        self.vtex_sec = F.section(p, "Υφή βερνικιού από μοτίβο (μόνο UV)")
+        sec = self.vtex_sec
+        F.check(sec, "vtex_enabled", "Ενεργό (μοτίβο σε RDG_GLOSS πάνω από το σχέδιο)",
+                tip="Τυπώνει το μοτίβο σε βερνίκι για ανάγλυφη/γυαλιστερή υφή, πριν το σφράγισμα.")
+        F.choice(sec, "vtex_pattern", "Μοτίβο", SHAPE_LABELS + [("grain", "Κόκκος (χαρτί/άμμος)")])
+        F.choice(sec, "vtex_source", "Πυκνότητα", [("fixed", "Σταθερή"), ("luma", "Από φωτεινότητα (άσπρο=πυκνό)"),
+                                                   ("dark", "Από σκιές (μαύρο=πυκνό)")])
+        F.num(sec, "vtex_coverage", "Κάλυψη", 5, 100, 1, unit="%", integer=True)
+        F.num(sec, "vtex_lpi", "LPI", 3, 60, 1, integer=True, tip="Χαμηλό = χοντρές γραμμές/κουκκίδες που πιάνονται στο χέρι.")
+        F.num(sec, "vtex_angle", "Γωνία", 0, 180, 0.5, unit="°")
+        F.num(sec, "vtex_roughness", "Τραχύτητα", 0, 100, 1, unit="%", integer=True)
+        F.num(sec, "vtex_passes", "Περάσματα (ύψος)", 1, 10, 1, integer=True,
+              tip="Περισσότερα = πιο ψηλή υφή. Κάθε πέρασμα 100% βερνίκι.")
+
     def _pick_outdir(self):
         d = filedialog.askdirectory()
         if d:
@@ -460,6 +514,10 @@ class MainWindow:
             self.form.enable(key, is_dtf)
         for key in ("varnish_enabled", "varnish_tint", "varnish_seal_passes", "varnish_spread_mm"):
             self.form.enable(key, not is_dtf)
+        vtex_ok = not is_dtf and s.mode not in ("double", "calib")
+        for key in ("vtex_enabled", "vtex_pattern", "vtex_source", "vtex_coverage", "vtex_lpi",
+                    "vtex_angle", "vtex_roughness", "vtex_passes"):
+            self.form.enable(key, vtex_ok)
         # Ενότητες/τίτλοι: DTF δεν έχει βερνίκι, UV δεν έχει knockout
         self.nb_set.tab(1, text="Λευκό / Βερνίκι" if not is_dtf else "Λευκό / Halftone")
         if is_dtf:
