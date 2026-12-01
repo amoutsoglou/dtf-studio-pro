@@ -181,13 +181,22 @@ def build_print(src, s: JobSettings, back_src=None,
     if w * h > 400e6:
         raise ValueError(f"Πολύ μεγάλη εικόνα ({w}x{h} px). Μείωσε DPI ή μέγεθος.")
     alpha = rgba[..., 3].copy()
-    rgb = rgba[..., :3]
     art = alpha > s.alpha_threshold
     if not art.any():
         raise ValueError("Η εικόνα είναι εντελώς διάφανη (έλεγξε αφαίρεση φόντου / κατώφλι).")
     if alpha.min() > 0.99 and s.mode in ("sticker", "sticker_relief", "dtf", "gang"):
         warn.append("Η εικόνα δεν έχει διαφάνεια: θα τυπωθεί ολόκληρο το ορθογώνιο. "
                     "Χρησιμοποίησε αφαίρεση φόντου αν χρειάζεται.")
+    orig_rgba = rgba
+    retro = None
+    if s.retro_enabled:
+        prog("Retro look", 0.15)
+        rgba, retro = _apply_retro(rgba, s)
+        stats_retro = {f"Μελάνι {i + 1} {hx}": round(c * 100, 1) for i, (hx, c) in
+                       enumerate(zip(retro.inks, retro.coverage))}
+    rgb = rgba[..., :3]
+    # alpha μελανιού: με retro είναι ήδη κουκκίδες (δεν ξαναγίνεται halftone)
+    ink_alpha = rgba[..., 3] if retro is not None else None
 
     seps: List[Separation] = []
     shape = art
@@ -201,10 +210,10 @@ def build_print(src, s: JobSettings, back_src=None,
             L = _lum(rgb)
             lo, soft = s.knockout_level, max(1e-3, s.knockout_soft)
             a *= np.clip((L - lo) / soft, 0, 1)
-        if s.halftone_alpha:
-            dots = apply_halftone(a, s.ht_mode, s.ht_lpi, s.ht_angle, s.ht_shape, s.dpi,
-                                  s.dot_gain / 100.0, min_dot=s.alpha_threshold, solid_above=0.97)
-            a_out = dots.astype(np.float32)
+        if ink_alpha is not None:
+            a_out = ((ink_alpha > 0.5) & (a > 0.5)).astype(np.float32)
+        elif s.halftone_alpha:
+            a_out = _ht(a, s, 0.97).astype(np.float32)
         else:
             a_out = (a > 0.5).astype(np.float32)
         color = np.dstack([rgb, a_out]).astype(np.float32)
@@ -213,7 +222,7 @@ def build_print(src, s: JobSettings, back_src=None,
             # λευκό κάτω από κάθε κουκκίδα χρώματος· choke μόνο στο εξωτερικό περίγραμμα
             sil = apply_choke(a > s.alpha_threshold, s.white_choke_mm, s.dpi)
             wm = (a_out > 0.5) & sil
-            if not s.halftone_alpha:
+            if not s.halftone_alpha and ink_alpha is None:
                 wm = remove_specks(wm, 0.02, s.dpi)
             seps.append(Separation("White", "spot", mask=wm, spot=s.spot_white,
                                    tint=s.white_tint / 100.0, channel_key="W",
@@ -259,6 +268,9 @@ def build_print(src, s: JobSettings, back_src=None,
         if s.white_enabled:
             if s.border_style == "white":
                 wm = apply_choke(shape, s.white_choke_mm, s.dpi)
+            elif ink_alpha is not None:
+                # retro: λευκό μόνο κάτω από τις κουκκίδες μελανιού (χαρτί = υπόστρωμα)
+                wm = (ink_alpha > 0.5) & apply_choke(art, s.white_choke_mm, s.dpi)
             else:
                 # halftone στις ημιδιάφανες άκρες (όπως DTF): μαλακή μετάβαση χωρίς «πλαστικό»
                 wm = _white_mask_from_alpha(alpha, s, s.white_soft_edges)
@@ -266,10 +278,11 @@ def build_print(src, s: JobSettings, back_src=None,
                                    tint=s.white_tint / 100.0, channel_key="W",
                                    note=f"{s.white_passes} πέρασμα(τα) στο RIP"))
         color = rgba.copy()
-        if s.halftone_alpha:
+        if ink_alpha is not None:
+            color[..., 3] = np.where(art, ink_alpha, 0)
+        elif s.halftone_alpha:
             # UV halftone: σκιές/glow σε κουκκίδες (AM/FM), σταθερή άκρη χωρίς feathering
-            dots = apply_halftone(alpha, s.ht_mode, s.ht_lpi, s.ht_angle, s.ht_shape, s.dpi,
-                                  s.dot_gain / 100.0, min_dot=s.alpha_threshold, solid_above=0.97)
+            dots = _ht(alpha, s, 0.97)
             color[..., 3] = np.where(art, dots, 0)
         else:
             color[..., 3] = np.where(art, alpha, 0)
@@ -279,7 +292,7 @@ def build_print(src, s: JobSettings, back_src=None,
             prog("Υπολογισμός ανάγλυφου", 0.45)
             from relief.engine import compute_relief
             relief_mask = art
-            relief_res = compute_relief(rgba, relief_mask, s.dpi, s)
+            relief_res = compute_relief(orig_rgba, relief_mask, s.dpi, s)
             spot = s.spot_varnish if s.relief_ink == "varnish" else s.spot_white
             tint = s.relief_tint / 100.0   # ίδιο % με τη βαθμονόμηση
             n = len(relief_res.passes)
@@ -288,6 +301,17 @@ def build_print(src, s: JobSettings, back_src=None,
                                        channel_key=f"R{i}"))
             if relief_res.stats.get("max_height_mm", 0) <= 0:
                 warn.append("Το ανάγλυφο βγήκε μηδενικό: μείωσε το 'cut' ή άλλαξε πηγή ύψους.")
+
+        if s.vtex_enabled:
+            prog("Υφή βερνικιού", 0.7)
+            tm = _varnish_texture(orig_rgba, art, s)
+            npass = max(1, int(s.vtex_passes))
+            for i in range(npass):
+                seps.append(Separation(f"Varnish texture {i + 1}/{npass}", "spot", mask=tm,
+                                       spot=s.spot_varnish, tint=1.0, channel_key=f"T{i}",
+                                       note=f"μοτίβο {s.vtex_pattern}"))
+            if not tm.any():
+                warn.append("Η υφή βερνικιού βγήκε κενή: αύξησε την κάλυψη.")
 
         if s.varnish_enabled:
             vbase = shape if s.border_style == "clear" else art
@@ -323,6 +347,8 @@ def build_print(src, s: JobSettings, back_src=None,
         "size_mm": (round(w * 25.4 / s.dpi, 1), round(h * 25.4 / s.dpi, 1)),
         "coverage_mm2": {sp.name: round(sp.coverage_mm2(s.dpi), 1) for sp in seps if sp.kind != "cut"},
     }
+    if retro is not None:
+        stats["retro_coverage_pct"] = stats_retro
     prog("Έτοιμο", 1.0)
     return PrintResult(s, w, h, s.dpi, seps, rgba, art, shape, relief_res, warn, stats)
 
