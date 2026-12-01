@@ -1,4 +1,4 @@
-"""Αυτόματο smoke test του GUI (ανοίγει και κλείνει μόνο του)."""
+"""Automatic GUI smoke test (opens and closes by itself)."""
 import os
 import sys
 import time
@@ -33,7 +33,7 @@ def main():
             time.sleep(0.02)
 
     root.update()
-    # θέμα: σκούρο bg στο root και στα dialogs
+    # theme: dark bg on root and dialogs
     from ui.theme import BG, PANEL, WIDGET
     assert str(root.cget("background")) == BG, f"root bg {root.cget('background')} ≠ {BG}"
     app.open_image(art)
@@ -49,39 +49,39 @@ def main():
             root.update()
         app.r_view.set("shaded"); app._render_view(); app.r_view.set("height"); app._render_view(); app.r_view.set("3d")
         app.layer_list.selection_clear(0, "end"); app.layer_list.selection_set("end"); app._render_layer()
-    # έλεγχος διαχωρισμού UV/DTF στο UI: DTF δεν δείχνει βερνίκι, UV δεν δείχνει knockout
+    # UV/DTF separation in the UI: DTF shows no varnish, UV shows no knockout
     app.mode_cb.current(app.mode_keys.index("dtf"))
     app._on_mode()
     root.update()
     t1 = app.nb_set.tab(1, "text")
-    assert t1 == tr("White / Halftone"), f"DTF: τίτλος καρτέλας {t1!r} αναφέρει βερνίκι"
-    assert not app.varnish_sec.winfo_ismapped(), "DTF: η ενότητα βερνικιού είναι ορατή"
+    assert t1 == tr("White / Halftone"), f"DTF: tab title {t1!r} mentions varnish"
+    assert not app.varnish_sec.winfo_ismapped(), "DTF: the varnish section is visible"
     assert not any(sp.kind == "spot" and sp.spot == "RDG_GLOSS" for sp in app.result.separations), \
-        "DTF: βγήκε varnish στρώμα"
-    assert app.knockout_sec.winfo_ismapped(), "DTF: η ενότητα knockout λείπει"
+        "DTF: a varnish layer was produced"
+    assert app.knockout_sec.winfo_ismapped(), "DTF: the knockout section is missing"
     app.mode_cb.current(app.mode_keys.index("sticker"))
     app._on_mode()
     wait(lambda: app.result is not None and app.result.settings.mode == "sticker")
     root.update()
     t1 = app.nb_set.tab(1, "text")
-    assert t1 == tr("White / Varnish"), f"UV: τίτλος καρτέλας {t1!r}"
-    assert app.varnish_sec.winfo_ismapped(), "UV: η ενότητα βερνικιού είναι κρυμμένη"
-    assert not app.knockout_sec.winfo_ismapped(), "UV: η ενότητα knockout είναι ορατή"
-    print("διαχωρισμός UV/DTF UI: OK")
+    assert t1 == tr("White / Varnish"), f"UV: tab title {t1!r}"
+    assert app.varnish_sec.winfo_ismapped(), "UV: the varnish section is hidden"
+    assert not app.knockout_sec.winfo_ismapped(), "UV: the knockout section is visible"
+    print("UV/DTF UI separation: OK")
 
-    # κλείδωμα αναλογίας: αλλάζεις μία κατεύθυνση, το άλλο μεταβάλλεται μόνο του (mm στην οθόνη)
+    # aspect lock: change one direction, the other follows (mm on screen)
     app.s.size_lock_ratio = True
     app.form.vars["width_cm"].set(100.0)          # 100mm = 10cm
     app.form._commit("width_cm")
-    assert abs(app.s.height_cm - 10.0 * 400 / 600) < 0.11, f"lock: ύψος {app.s.height_cm} αντί 6.7"
+    assert abs(app.s.height_cm - 10.0 * 400 / 600) < 0.11, f"lock: height {app.s.height_cm} instead of 6.7"
     assert abs(app.form.vars["height_cm"].get() - 67.0) < 0.6, f"display mm: {app.form.vars['height_cm'].get()}"
     app.form.vars["height_cm"].set(90.0)          # 90mm = 9cm
     app.form._commit("height_cm")
-    assert abs(app.s.width_cm - 9.0 * 600 / 400) < 0.11, f"lock: πλάτος {app.s.width_cm} αντί 13.5"
+    assert abs(app.s.width_cm - 9.0 * 600 / 400) < 0.11, f"lock: width {app.s.width_cm} instead of 13.5"
     app.s.size_lock_ratio = False
-    print("κλείδωμα αναλογίας / mm: OK")
+    print("aspect lock / mm: OK")
 
-    # retro + υφή βερνικιού από τη φόρμα
+    # retro + varnish texture from the form
     app.result = None
     app.form.vars["retro_enabled"].set(True)
     app.form._commit("retro_enabled")
@@ -92,9 +92,9 @@ def main():
     for k in ("retro_enabled", "vtex_enabled"):
         app.form.vars[k].set(False)
         app.form._commit(k)
-    print("retro / υφή βερνικιού: OK")
+    print("retro / varnish texture: OK")
 
-    # αλλαγή ρύθμισης από φόρμα
+    # change a setting from the form
     app.form.vars["relief_height_mm"].set(0.8)
     app.form._commit("relief_height_mm")
     wait(lambda: app._pending is None)
@@ -104,15 +104,15 @@ def main():
         root.update()
         print(f"dialog {fn.__name__}: OK")
     tops = [w for w in root.winfo_children() if isinstance(w, tk.Toplevel)]
-    assert tops, "δεν άνοιξε κανένα dialog"
+    assert tops, "no dialog opened"
     for tp in tops:
         assert str(tp.cget("background")) == BG, f"dialog bg {tp.cget('background')} ≠ {BG}"
-    print("σκούρο θέμα: OK")
+    print("dark theme: OK")
     app.suggest(False)
     root.update()
     time.sleep(0.3)
     root.update()
-    print("ΣΦΑΛΜΑΤΑ:", len(errors))
+    print("ERRORS:", len(errors))
     root.destroy()
 
 
