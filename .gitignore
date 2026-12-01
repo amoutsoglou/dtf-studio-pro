@@ -1,0 +1,17 @@
+# build / exe
+build/
+dist/
+*.exe
+*.spec
+__pycache__/
+*.pyc
+
+# προφίλ ICC: η άδεια της ECI δεν επιτρέπει αναδιανομή (δες profiles/README.md)
+profiles/*.icc
+profiles/*.icm
+
+# αρχεία πελατών / αποτελέσματα
+*.jpg
+*.jpeg
+*_flexi.pdf
+*_layers/
