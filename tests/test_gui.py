@@ -12,6 +12,8 @@ from tkinter import messagebox
 messagebox.showinfo = messagebox.showerror = lambda *a, **k: print("  [dialog]", a[1][:120] if len(a) > 1 else a)
 messagebox.askyesno = lambda *a, **k: False
 
+from core.i18n import set_lang, tr
+set_lang(os.environ.get("DTF_LANG", "en"))
 from ui.main_window import MainWindow
 from core.settings import MODES
 
@@ -52,7 +54,7 @@ def main():
     app._on_mode()
     root.update()
     t1 = app.nb_set.tab(1, "text")
-    assert "Βερνίκι" not in t1, f"DTF: τίτλος καρτέλας {t1!r} αναφέρει βερνίκι"
+    assert t1 == tr("White / Halftone"), f"DTF: τίτλος καρτέλας {t1!r} αναφέρει βερνίκι"
     assert not app.varnish_sec.winfo_ismapped(), "DTF: η ενότητα βερνικιού είναι ορατή"
     assert not any(sp.kind == "spot" and sp.spot == "RDG_GLOSS" for sp in app.result.separations), \
         "DTF: βγήκε varnish στρώμα"
@@ -62,7 +64,7 @@ def main():
     wait(lambda: app.result is not None and app.result.settings.mode == "sticker")
     root.update()
     t1 = app.nb_set.tab(1, "text")
-    assert "Βερνίκι" in t1, f"UV: τίτλος καρτέλας {t1!r}"
+    assert t1 == tr("White / Varnish"), f"UV: τίτλος καρτέλας {t1!r}"
     assert app.varnish_sec.winfo_ismapped(), "UV: η ενότητα βερνικιού είναι κρυμμένη"
     assert not app.knockout_sec.winfo_ismapped(), "UV: η ενότητα knockout είναι ορατή"
     print("διαχωρισμός UV/DTF UI: OK")

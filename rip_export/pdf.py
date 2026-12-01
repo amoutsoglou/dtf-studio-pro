@@ -1,25 +1,25 @@
 """
-pdf.py - Ελάχιστος, πλήρως ελεγχόμενος PDF 1.6 writer για RIP.
+pdf.py - Minimal, fully controlled PDF 1.6 writer for RIP.
 
-Γιατί δικός μας: οι βιβλιοθήκες (fpdf/reportlab) δεν δίνουν σωστά
-Separation + overprint + stencil masks. Εδώ κάθε στρώμα είναι:
+Why a custom one: libraries (fpdf/reportlab) do not produce correct
+Separation + overprint + stencil masks. Here every layer is:
 
-  CMYK/χρώμα : εικόνα CMYK 8-bit, ICCBased ISO Coated v2 (ECI) + SMask (όπως CorelDRAW)
-  Spot (White / RDG_GLOSS) : vector path (f*) γεμισμένο με Separation (alternate Lab)
-                              στο ζητούμενο tint, με overprint (/OP /op true, /OPM 1)
-                              -> μελάνι ΜΟΝΟ όπου η μάσκα = 1, χωρίς knockout του CMYK.
-                              Πολύ λεπτομερείς μάσκες (halftone) -> 1-bit /ImageMask stencil
-  CutContour : vector path, stroke 0.25pt σε Separation "CutContour", overprint
+  CMYK/colour : 8-bit CMYK image, ICCBased ISO Coated v2 (ECI) + SMask (like CorelDRAW)
+  Spot (White / RDG_GLOSS) : vector path (f*) filled with a Separation (alternate Lab)
+                              at the requested tint, with overprint (/OP /op true, /OPM 1)
+                              -> ink ONLY where mask = 1, no knockout of CMYK.
+                              Very detailed masks (halftone) -> 1-bit /ImageMask stencil
+  CutContour : vector path, 0.25pt stroke in Separation "CutContour", overprint
 
-Κάθε στρώμα μπαίνει σε δικό του Optional Content Group (layer) για να
-φαίνεται/κρύβεται στο Acrobat/Illustrator και να το αναγνωρίζει το Flexi.
+Each layer goes into its own Optional Content Group (layer) so it can be
+shown/hidden in Acrobat/Illustrator and recognised by Flexi.
 
-Διάταξη:
-  single : όλα σε μία σελίδα (σειρά σχεδίασης = σειρά εκτύπωσης, κάτω -> πάνω)
-  pages  : μία σελίδα ανά στρώμα (ίδιο μέγεθος -> τέλεια ευθυγράμμιση)
-  files  : ένα PDF ανά στρώμα
-Αν υπάρχουν διπλά κανάλια (π.χ. 8 περάσματα RDG_GLOSS ή 2 CMYK στη διπλή όψη)
-η single γίνεται αυτόματα pages, αλλιώς το RIP θα τα ένωνε σε ένα.
+Layout:
+  single : everything on one page (drawing order = print order, bottom -> top)
+  pages  : one page per layer (same size -> perfect registration)
+  files  : one PDF per layer
+If there are duplicate channels (e.g. 8 RDG_GLOSS passes or 2 CMYK on double-sided)
+single automatically becomes pages, otherwise the RIP would merge them into one.
 """
 import os
 import zlib
@@ -27,9 +27,11 @@ import numpy as np
 from dataclasses import dataclass, field
 from typing import List, Optional, Tuple
 
+from core.i18n import tr
+
 PT_PER_MM = 72.0 / 25.4
 
-# Alternate χρώμα spot σε Lab (όπως το CorelDRAW): μόνο για εμφάνιση στην οθόνη
+# Alternate spot colour in Lab (like CorelDRAW): only for on-screen display
 SPOT_LAB = {
     "White": (92.0, -8.0, -18.0),
     "RDG_GLOSS": (66.667, -10.0, -11.0),
@@ -37,7 +39,7 @@ SPOT_LAB = {
 }
 LAB_WP = "/WhitePoint [0.9637 1 0.8241] /Range [-128 127 -128 127]"
 
-# όριο σημείων για vector (πάνω από αυτό -> 1-bit stencil, π.χ. halftone κουκκίδες)
+# point limit for vector output (above it -> 1-bit stencil, e.g. halftone dots)
 MAX_VECTOR_POINTS = 1_500_000
 
 
@@ -55,7 +57,7 @@ _XFORM = None
 
 
 def rgb_to_cmyk(rgb_u8: np.ndarray) -> np.ndarray:
-    """sRGB -> CMYK (ISO Coated v2, perceptual). Χωρίς προφίλ: απλός τύπος GCR."""
+    """sRGB -> CMYK (ISO Coated v2, perceptual). Without the profile: simple GCR formula."""
     global _XFORM
     prof = _profile_path()
     if prof:
@@ -74,12 +76,12 @@ def rgb_to_cmyk(rgb_u8: np.ndarray) -> np.ndarray:
 
 def mask_paths(mask: np.ndarray, scale: float, page_h: float):
     """
-    Μάσκα -> vector path (PDF ops) για even-odd γέμισμα (f* / W*).
-    Επιστρέφει (ops, πλήθος σημείων). Συντεταγμένες στα όρια των pixel.
+    Mask -> vector path (PDF ops) for even-odd fill (f* / W*).
+    Returns (ops, point count). Coordinates lie on pixel boundaries.
     """
     import cv2
     m = np.pad(mask.astype(np.uint8), 1)
-    # upsample x2 nearest: τα contours πέφτουν ακριβώς στις ακμές των pixel
+    # upsample x2 nearest: contours fall exactly on pixel edges
     m2 = cv2.resize(m, None, fx=2, fy=2, interpolation=cv2.INTER_NEAREST)
     cnts, _ = cv2.findContours(m2, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
     total = sum(len(c) for c in cnts)
@@ -91,7 +93,7 @@ def mask_paths(mask: np.ndarray, scale: float, page_h: float):
         if len(c) < 3:
             continue
         p = c.reshape(-1, 2).astype(np.float64)
-        # boundary pixel (x2) -> ακμή pixel στο αρχικό πλέγμα, -1 για padding
+        # boundary pixel (x2) -> pixel edge on the original grid, -1 for padding
         q = np.ceil(p / 2.0) - 1.0
         x = q[:, 0] * scale
         y = page_h - q[:, 1] * scale
@@ -103,19 +105,19 @@ def mask_paths(mask: np.ndarray, scale: float, page_h: float):
 
 @dataclass
 class Layer:
-    name: str                          # εμφανιζόμενο όνομα layer
+    name: str                          # displayed layer name
     kind: str                          # "rgb" | "spot" | "cut" | "text"
-    rgba: Optional[np.ndarray] = None  # για rgb: [H,W,4] float 0..1 ή uint8
-    mask: Optional[np.ndarray] = None  # για spot: bool [H,W]
-    spot: str = ""                     # όνομα Separation
+    rgba: Optional[np.ndarray] = None  # for rgb: [H,W,4] float 0..1 or uint8
+    mask: Optional[np.ndarray] = None  # for spot: bool [H,W]
+    spot: str = ""                     # Separation name
     tint: float = 1.0                  # 0..1
     overprint: bool = True
-    paths_mm: List[np.ndarray] = field(default_factory=list)   # για cut
+    paths_mm: List[np.ndarray] = field(default_factory=list)   # for cut
     texts: List[Tuple[float, float, float, str]] = field(default_factory=list)  # (x_mm, y_mm, size_pt, text)
-    channel_key: str = ""              # για εντοπισμό διπλών καναλιών
+    channel_key: str = ""              # for detecting duplicate channels
 
     def key(self):
-        """Κανάλι RIP: ό,τι έχει ίδιο key ενώνεται σε ένα πέρασμα αν είναι στην ίδια σελίδα."""
+        """RIP channel: layers with the same key merge into one pass if on the same page."""
         return "CMYK" if self.kind in ("rgb", "text") else self.spot
 
 
@@ -204,7 +206,7 @@ class _Writer:
         return self.sep_cache[name]
 
     def icc_cmyk(self):
-        """ICCBased CMYK (ISO Coated v2) ή None αν λείπει το προφίλ -> DeviceCMYK."""
+        """ICCBased CMYK (ISO Coated v2) or None if the profile is missing -> DeviceCMYK."""
         if not hasattr(self, "_icc"):
             self._icc = None
             p = _profile_path()
@@ -228,12 +230,12 @@ class _Writer:
         alpha = np.ascontiguousarray(a[..., 3]) if a.shape[2] == 4 else None
         smask = None
         if alpha is not None and alpha.min() < 255:
-            # χρώμα σε διάφανα σημεία -> λευκό (χωρίς επίπτωση, αλλά καθαρή προεπισκόπηση)
+            # colour in transparent areas -> white (no effect, but a clean preview)
             rgb = rgb.copy()
             rgb[alpha == 0] = 255
             smask = self.doc.stream(f"/Type /XObject /Subtype /Image /Width {w} /Height {h} "
                                     f"/ColorSpace /DeviceGray /BitsPerComponent 8", alpha.tobytes())
-        # CMYK με ενσωματωμένο ISO Coated v2 (όπως το CorelDRAW) -> το Flexi δεν ξαναμετατρέπει από RGB
+        # CMYK with embedded ISO Coated v2 (like CorelDRAW) -> Flexi does not re-convert from RGB
         cmyk = rgb_to_cmyk(rgb)
         if alpha is not None:
             cmyk = cmyk.copy()
@@ -264,7 +266,7 @@ class _Writer:
         if L.kind == "rgb":
             im = self.image_rgb(L.rgba)
             res.setdefault("XObject", {})[f"Im{idx}"] = im
-            # overprint: η εικόνα CMYK ΔΕΝ σβήνει τα spot (White) από κάτω
+            # overprint: the CMYK image does NOT knock out the spots (White) underneath
             res.setdefault("ExtGState", {})["GSop"] = self.gs_op
             ops += ["/GSop gs", f"{W} 0 0 {H} 0 0 cm", f"/Im{idx} Do"]
         elif L.kind == "spot":
@@ -276,7 +278,7 @@ class _Writer:
                 gs = "GSop" if L.overprint else "GSko"
                 res.setdefault("ExtGState", {})[gs] = self.gs_op if L.overprint else self.gs_ko
                 ops += [f"/{gs} gs", f"/CS{idx} cs {_fmt(L.tint)} scn"]
-                # vector γέμισμα (όπως CorelDRAW: path + f*). Πολύ λεπτομερές -> 1-bit stencil
+                # vector fill (like CorelDRAW: path + f*). Very detailed -> 1-bit stencil
                 path_ops, _n = mask_paths(L.mask, 72.0 / self.dpi, self.H)
                 if path_ops:
                     ops += [path_ops, "f*"]
@@ -288,7 +290,7 @@ class _Writer:
             cs = self.separation(L.spot or "CutContour")
             res.setdefault("ColorSpace", {})[f"CS{idx}"] = cs
             res.setdefault("ExtGState", {})["GSop"] = self.gs_op
-            ops += ["/GSop gs", f"/CS{idx} CS 1 SCN", "0 w", "1 j 1 J"]   # Flexi: CutContour = stroke πάχους 0
+            ops += ["/GSop gs", f"/CS{idx} CS 1 SCN", "0 w", "1 j 1 J"]   # Flexi: CutContour = zero-width stroke
             for p in L.paths_mm:
                 if len(p) < 2:
                     continue
@@ -344,21 +346,22 @@ class _Writer:
 def write_layers_pdf(path: str, layers: List[Layer], dpi: int, layout: str = "single",
                      title: str = "", meta: str = "") -> List[str]:
     """
-    Γράφει PDF(s). Όλα τα raster στρώματα πρέπει να έχουν ίδιο μέγεθος px.
-    Επιστρέφει λίστα αρχείων που γράφτηκαν.
+    Writes PDF(s). All raster layers must have the same px size.
+    Returns the list of files written.
     """
     layers = [L for L in layers if L is not None]
     if not layers:
-        raise ValueError("Δεν υπάρχουν στρώματα για εξαγωγή")
+        raise ValueError(tr("No layers to export"))
     shp = None
     for L in layers:
         a = L.rgba if L.kind == "rgb" else (L.mask if L.kind == "spot" else None)
         if a is not None:
             shp = a.shape[:2] if shp is None else shp
             if a.shape[:2] != shp:
-                raise ValueError(f"Το στρώμα '{L.name}' έχει άλλο μέγεθος {a.shape[:2]} από {shp}")
+                raise ValueError(tr("Layer '{name}' has a different size {size} than {ref}",
+                                    name=L.name, size=a.shape[:2], ref=shp))
     if shp is None:
-        raise ValueError("Χρειάζεται τουλάχιστον ένα raster στρώμα")
+        raise ValueError(tr("At least one raster layer is required"))
     h, w = shp
 
     keys = [L.key() for L in layers if L.kind != "text"]

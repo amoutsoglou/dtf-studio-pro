@@ -1,22 +1,22 @@
 """
-engine.py - Υπολογισμός ανάγλυφου.
+engine.py - Relief computation.
 
-Ροή:
- 1. Πηγή ύψους (0..1) μέσα στη μάσκα του σχεδίου:
-    - volume : "φούσκωμα" από την απόσταση από το περίγραμμα (θόλος), όπως
-               το inflate των eufyMake/xTool. Με regions=True κάθε χρωματική
-               περιοχή φουσκώνει χωριστά -> ξεχωρίζουν τα αντικείμενα.
-    - detail : τοπική αντίθεση (high-pass της φωτεινότητας) -> υφή/λεπτομέρεια
-    - luma   : φωτεινότητα (άσπρο = ψηλό), για λογότυπα/γκρι depth
-    - edges  : ανάγλυφες γραμμές στα όρια (Canny) με πλάτος σε mm
-    - hybrid : volume + detail*w + luma*w  (προεπιλογή)
-    - ai     : Depth-Anything ONNX (αν υπάρχει onnxruntime + μοντέλο)
-    - file   : δικός σου χάρτης ύψους (PNG 8/16-bit)
- 2. Επεξεργασία: cut, gamma, invert, base, blur, ράμπα άκρων (slope)
- 3. Κβάντιση σε N περάσματα (N = ύψος / µm ανά πέρασμα)
- 4. Σωρευτικές μάσκες: πέρασμα k = pixels με επίπεδο >= k
-    (το 1ο είναι το φαρδύτερο -> σταθερή πυραμίδα, χωρίς προεξοχές)
-    + καθαρισμός νησίδων και εγγύηση ένθεσης (k ⊂ k-1).
+Flow:
+ 1. Height source (0..1) inside the artwork mask:
+    - volume : "inflate" from the distance to the outline (dome), like
+               the inflate of eufyMake/xTool. With regions=True each colour
+               region inflates separately -> objects stand apart.
+    - detail : local contrast (high-pass of luminance) -> texture/detail
+    - luma   : luminance (white = high), for logos/grey depth
+    - edges  : raised lines on boundaries (Canny) with width in mm
+    - hybrid : volume + detail*w + luma*w  (default)
+    - ai     : Depth-Anything ONNX (if onnxruntime + model are available)
+    - file   : your own height map (PNG 8/16-bit)
+ 2. Processing: cut, gamma, invert, base, blur, edge ramp (slope)
+ 3. Quantisation into N passes (N = height / µm per pass)
+ 4. Cumulative masks: pass k = pixels with level >= k
+    (the 1st is the widest -> stable pyramid, no overhangs)
+    + island cleanup and nesting guarantee (k ⊂ k-1).
 """
 import os
 import numpy as np
@@ -24,15 +24,16 @@ import cv2
 from dataclasses import dataclass, field
 from typing import List, Optional, Dict
 
+from core.i18n import tr
 from core.masks import mm_to_px, remove_specks
 
 
 @dataclass
 class ReliefResult:
-    height: np.ndarray                 # 0..1 τελικό (μετά επεξεργασία)
+    height: np.ndarray                 # 0..1 final (after processing)
     levels: np.ndarray                 # int 0..N
-    passes: List[np.ndarray]           # bool μάσκες, σειρά εκτύπωσης
-    n_passes: int                      # πλήθος περασμάτων
+    passes: List[np.ndarray]           # bool masks, print order
+    n_passes: int                      # number of passes
     um_per_pass: float
     stats: Dict = field(default_factory=dict)
 
@@ -52,7 +53,7 @@ def _blur(a: np.ndarray, sigma_px: float) -> np.ndarray:
 
 
 def _masked_blur(a: np.ndarray, mask: np.ndarray, sigma_px: float) -> np.ndarray:
-    """Blur που δεν "τραβάει" μηδενικά από έξω από τη μάσκα (normalized convolution)."""
+    """Blur that does not pull in zeros from outside the mask (normalized convolution)."""
     if sigma_px <= 0.3:
         return a
     m = mask.astype(np.float32)
@@ -72,7 +73,7 @@ def _norm(a: np.ndarray, mask: np.ndarray, lo_pct=0.5, hi_pct=99.5) -> np.ndarra
 
 
 def _dome(mask: np.ndarray, radius_px: float) -> np.ndarray:
-    """Κυκλικό προφίλ: απότομο στην άκρη, επίπεδο μετά από radius."""
+    """Circular profile: steep at the edge, flat beyond radius."""
     m = np.pad(mask.astype(np.uint8), 1)
     d = cv2.distanceTransform(m, cv2.DIST_L2, 5)[1:-1, 1:-1]
     r = max(1.0, radius_px)
@@ -81,7 +82,7 @@ def _dome(mask: np.ndarray, radius_px: float) -> np.ndarray:
 
 
 def _color_regions(rgb: np.ndarray, mask: np.ndarray, k: int, min_px: int) -> np.ndarray:
-    """K-means σε Lab (σε υποδειγματοληψία) -> ετικέτες περιοχών."""
+    """K-means in Lab (on a subsample) -> region labels."""
     h, w = mask.shape
     lab = cv2.cvtColor((np.clip(rgb, 0, 1) * 255).astype(np.uint8), cv2.COLOR_RGB2LAB).astype(np.float32)
     lab = cv2.bilateralFilter(lab, 7, 20, 5)
@@ -116,17 +117,17 @@ def source_volume(rgb, mask, dpi, volume_mm=3.0, regions=True, regions_k=6) -> n
             if area < (mm_to_px(0.8, dpi) ** 2):
                 continue
             comp = cc == i
-            # μικρότερες περιοχές -> μικρότερος θόλος (αναλογικά με το πάχος τους)
+            # smaller regions -> lower dome (proportional to their thickness)
             thick = cv2.distanceTransform(np.pad(comp.astype(np.uint8), 1), cv2.DIST_L2, 5)[1:-1, 1:-1].max()
             rr = min(r, max(2.0, thick))
             dome = _dome(comp, rr) * min(1.0, 0.45 + thick / (2 * r + 1e-6))
             out = np.maximum(out, dome)
-    # γενικός θόλος (χαμηλά) + περιοχές
+    # overall dome (low) + regions
     return np.maximum(out, base * 0.35) * mask
 
 
 def source_detail(rgb, mask, dpi, detail_mm=1.0) -> np.ndarray:
-    """Signed high-pass, κεντραρισμένο στο 0 (−1..1)."""
+    """Signed high-pass, centred on 0 (−1..1)."""
     L = _lum(rgb)
     hp = L - _masked_blur(L, mask, mm_to_px(detail_mm, dpi))
     v = np.abs(hp[mask])
@@ -142,7 +143,7 @@ def source_edges(rgb, mask, dpi, width_mm=0.4) -> np.ndarray:
     g = (np.clip(_lum(rgb), 0, 1) * 255).astype(np.uint8)
     g = cv2.GaussianBlur(g, (0, 0), max(0.8, mm_to_px(0.08, dpi)))
     e = cv2.Canny(g, 30, 90) > 0
-    # + περίγραμμα σχεδίου
+    # + artwork outline
     e |= (cv2.morphologyEx(mask.astype(np.uint8), cv2.MORPH_GRADIENT, np.ones((3, 3), np.uint8)) > 0)
     r = max(1, int(round(mm_to_px(width_mm, dpi) / 2)))
     e = cv2.dilate(e.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))) > 0
@@ -154,9 +155,9 @@ def source_ai(rgb, mask, dpi, model_path: str) -> np.ndarray:
     try:
         import onnxruntime as ort
     except ImportError:
-        raise RuntimeError("Για AI βάθος: pip install onnxruntime  (και μοντέλο Depth-Anything .onnx)")
+        raise RuntimeError(tr("For AI depth: pip install onnxruntime  (and a Depth-Anything .onnx model)"))
     if not model_path or not os.path.exists(model_path):
-        raise RuntimeError("Δεν βρέθηκε το μοντέλο .onnx (Ρυθμίσεις ανάγλυφου → AI μοντέλο)")
+        raise RuntimeError(tr("The .onnx model was not found (Relief settings → AI model)"))
     sess = ort.InferenceSession(model_path, providers=["CPUExecutionProvider"])
     inp = sess.get_inputs()[0]
     size = 518
@@ -166,7 +167,7 @@ def source_ai(rgb, mask, dpi, model_path: str) -> np.ndarray:
     x = x.transpose(2, 0, 1)[None].astype(np.float32)
     out = np.squeeze(sess.run(None, {inp.name: x})[0]).astype(np.float32)
     out = cv2.resize(out, (w, h), interpolation=cv2.INTER_CUBIC)
-    return _norm(out, mask)  # Depth-Anything: μεγάλη τιμή = κοντά = ψηλό
+    return _norm(out, mask)  # Depth-Anything: large value = near = high
 
 
 def source_file(mask, path: str) -> np.ndarray:
@@ -176,7 +177,7 @@ def source_file(mask, path: str) -> np.ndarray:
 
 
 def compute_height(rgba: np.ndarray, mask: np.ndarray, dpi: int, s) -> np.ndarray:
-    """Επιστρέφει ύψος 0..1 (πριν την κβάντιση), μετά από όλη την επεξεργασία."""
+    """Returns height 0..1 (before quantisation), after all processing."""
     rgb = rgba[..., :3]
     src = s.relief_source
     if src == "volume":
@@ -221,10 +222,10 @@ def compute_height(rgba: np.ndarray, mask: np.ndarray, dpi: int, s) -> np.ndarra
 def quantize_passes(height: np.ndarray, mask: np.ndarray, n: int, dpi: int,
                     min_island_mm2: float = 0.25, order: str = "bottom_up") -> tuple:
     """
-    Κόψιμο σε N περάσματα: πέρασμα k = εκεί που ύψος >= k/N.
-    Σωρευτικά: κάθε πέρασμα βρίσκεται μέσα στο προηγούμενο (το 1ο είναι το φαρδύτερο).
-    Ο εκτυπωτής παίρνει ΜΟΝΟ τις μάσκες (μία σελίδα ανά πέρασμα): ταχύτητα, λάμπα UV κ.λπ.
-    ρυθμίζονται στο Flexi / στον εκτυπωτή, όχι από το αρχείο.
+    Slice into N passes: pass k = where height >= k/N.
+    Cumulative: each pass lies inside the previous one (the 1st is the widest).
+    The printer gets ONLY the masks (one page per pass): speed, UV lamp etc.
+    are set in Flexi / on the printer, not from the file.
     """
     n = max(1, int(n))
     levels = np.clip(np.rint(height * n), 0, n).astype(np.int32) * mask
@@ -238,7 +239,7 @@ def quantize_passes(height: np.ndarray, mask: np.ndarray, n: int, dpi: int,
             m &= prev
         passes.append(m)
         prev = m
-    # επίπεδα ίδια με τις καθαρισμένες μάσκες
+    # levels consistent with the cleaned masks
     levels = np.sum(np.stack(passes, 0), 0).astype(np.int32) if passes else levels
     if order == "top_down":
         passes = passes[::-1]
@@ -256,7 +257,7 @@ def compute_relief(rgba: np.ndarray, mask: np.ndarray, dpi: int, s) -> ReliefRes
         "passes": n,
         "max_height_mm": float(levels.max()) * um / 1000.0 if levels.size else 0.0,
         "area_mm2_per_pass": cov,
-        # όγκος βερνικιού (mm³) = εμβαδόν * πάχος στρώσης (με tint)
+        # varnish volume (mm³) = area * layer thickness (with tint)
         "ink_mm3": float(sum(cov)) * um / 1000.0 * (s.relief_tint / 100.0),
     }
     return ReliefResult(height=hgt, levels=levels, passes=passes, n_passes=n, um_per_pass=um, stats=stats)

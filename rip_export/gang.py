@@ -1,9 +1,9 @@
 """
-gang.py - Gang sheet σε ρολό (π.χ. 60cm).
+gang.py - Gang sheet on a roll (e.g. 60cm).
 
-MaxRects (Best Short Side Fit) με προαιρετική περιστροφή 90°.
-Χωρίς εξωτερικές βιβλιοθήκες. Το ύψος του ρολού είναι "άπειρο":
-στόχος = ελάχιστο μήκος φιλμ.
+MaxRects (Best Short Side Fit) with optional 90° rotation.
+No external libraries. The roll height is "infinite":
+target = minimum film length.
 """
 import os
 import numpy as np
@@ -15,7 +15,7 @@ from core.masks import mm_to_px
 
 @dataclass
 class Placement:
-    item: int          # index αρχείου
+    item: int          # index of file
     copy: int
     x: int
     y: int
@@ -33,7 +33,7 @@ class MaxRects:
         best = None
         for fx, fy, fw, fh in self.free:
             if w <= fw and h <= fh:
-                # χαμηλότερο y πρώτα (μικρό μήκος ρολού), μετά short side fit
+                # lower y first (shorter roll length), then short side fit
                 sc = (fy + h, min(fw - w, fh - h), fx)
                 if best is None or sc < best[0]:
                     best = (sc, fx, fy)
@@ -66,7 +66,7 @@ class MaxRects:
                 new.append((fx, fy, fw, y - fy))
             if y + h < fy + fh:
                 new.append((fx, y + h, fw, fy + fh - y - h))
-        # αφαίρεση ορθογωνίων που περιέχονται σε άλλα
+        # remove rectangles contained in others
         pruned = []
         for i, r in enumerate(new):
             contained = False
@@ -84,16 +84,16 @@ class MaxRects:
 def pack(sizes: List[Tuple[int, int, int]], roll_w: int, spacing: int, margin: int,
          rotate: bool = True) -> Tuple[List[Placement], int]:
     """
-    sizes: [(w, h, copies)] σε px. Επιστρέφει (placements, συνολικό ύψος px).
+    sizes: [(w, h, copies)] in px. Returns (placements, total height px).
     """
     usable = roll_w - 2 * margin
     items = []
     for i, (w, h, n) in enumerate(sizes):
         if min(w, h) + spacing > usable + spacing:
-            raise ValueError(f"Το σχέδιο #{i + 1} είναι φαρδύτερο από το ρολό")
+            raise ValueError(tr("Artwork #{i} is wider than the roll", i=i + 1))
         for c in range(max(0, int(n))):
             items.append((i, c, w + spacing, h + spacing))
-    # μεγαλύτερα πρώτα
+    # largest first
     items.sort(key=lambda t: (max(t[2], t[3]), t[2] * t[3]), reverse=True)
     mr = MaxRects(usable + spacing, 10 ** 8)
     out = []
@@ -101,7 +101,7 @@ def pack(sizes: List[Tuple[int, int, int]], roll_w: int, spacing: int, margin: i
         fits_normal = w <= usable + spacing
         r = mr.insert(w, h, rotate or not fits_normal)
         if r is None:
-            raise ValueError(f"Δεν χωράει το σχέδιο #{i + 1}")
+            raise ValueError(tr("Artwork #{i} does not fit", i=i + 1))
         x, y, rot = r
         ww, hh = (h, w) if rot else (w, h)
         out.append(Placement(i, c, x + margin, y + margin, ww - spacing, hh - spacing, rot))
@@ -112,9 +112,9 @@ def pack(sizes: List[Tuple[int, int, int]], roll_w: int, spacing: int, margin: i
 def build_gang(paths: List[str], copies: List[int], s,
                progress: Optional[Callable[[str, float], None]] = None):
     """
-    Φτιάχνει ένα PrintResult (CMYK + White) για όλο το φύλλο.
-    Κάθε σχέδιο επεξεργάζεται με το pipeline (DTF: halftone, choke) χωρίς mirror,
-    μπαίνει στη θέση του, και το mirror εφαρμόζεται στο τέλος σε όλο το φύλλο.
+    Builds a PrintResult (CMYK + White) for the whole sheet.
+    Each artwork is processed through the pipeline (DTF: halftone, choke) without mirror,
+    placed at its position, then the mirror is applied to the whole sheet at the end.
     """
     from core.pipeline import build_print, Separation, PrintResult
     from core.transform import mirror_horizontal
@@ -125,7 +125,7 @@ def build_gang(paths: List[str], copies: List[int], s,
     for k, p in enumerate(paths):
         if progress:
             nm = os.path.basename(p) if isinstance(p, str) else f"#{k + 1}"
-            progress(f"Επεξεργασία {nm}", 0.6 * k / max(1, len(paths)))
+            progress(tr("Processing {nm}", nm=nm), 0.6 * k / max(1, len(paths)))
         r = build_print(p, sub)
         built.append(r)
     dpi = s.dpi
@@ -134,10 +134,10 @@ def build_gang(paths: List[str], copies: List[int], s,
     mg = int(round(mm_to_px(s.gang_margin_mm, dpi)))
     sizes = [(r.width_px, r.height_px, copies[i] if i < len(copies) else 1) for i, r in enumerate(built)]
     if progress:
-        progress("Τοποθέτηση (nesting)", 0.7)
+        progress(tr("Nesting (placement)"), 0.7)
     places, H = pack(sizes, roll, sp, mg, s.gang_rotate)
     if H * roll > 600e6:
-        raise ValueError(f"Το φύλλο είναι πολύ μεγάλο ({roll}x{H} px). Μείωσε DPI ή αντίτυπα.")
+        raise ValueError(tr("The sheet is too large ({w}x{h} px). Reduce DPI or copies.", w=roll, h=H))
     color = np.zeros((H, roll, 4), np.float32)
     white = np.zeros((H, roll), bool)
     art = np.zeros((H, roll), bool)
@@ -175,7 +175,7 @@ def build_gang(paths: List[str], copies: List[int], s,
         "count": len(places),
     }
     if progress:
-        progress("Έτοιμο", 1.0)
+        progress(tr("Ready"), 1.0)
     st = s.copy()
     st.mode = "gang"
     return PrintResult(st, roll, H, dpi, seps, art_rgba, art, art, None, [], stats)

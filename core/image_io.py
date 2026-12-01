@@ -1,12 +1,14 @@
 """
-image_io.py - Φόρτωση / αποθήκευση εικόνων.
-Εσωτερική μορφή: RGBA float32 [H, W, 4], τιμές 0..1.
+image_io.py - Image loading / saving.
+Internal format: RGBA float32 [H, W, 4], values 0..1.
 """
 import os
 import numpy as np
 from PIL import Image, ImageOps
 
-Image.MAX_IMAGE_PIXELS = None  # μεγάλα αρχεία εκτύπωσης
+from core.i18n import tr
+
+Image.MAX_IMAGE_PIXELS = None  # large print files
 
 
 class ImageError(Exception):
@@ -15,12 +17,12 @@ class ImageError(Exception):
 
 def load_image(path: str) -> np.ndarray:
     if not path or not os.path.exists(path):
-        raise ImageError(f"Δεν βρέθηκε αρχείο: {path}")
+        raise ImageError(tr("File not found: {path}", path=path))
     try:
         img = Image.open(path)
         img.load()
     except Exception as ex:
-        raise ImageError(f"Δεν ανοίγει η εικόνα {os.path.basename(path)}: {ex}")
+        raise ImageError(tr("Cannot open image {name}: {err}", name=os.path.basename(path), err=ex))
     img = ImageOps.exif_transpose(img)
     if img.mode in ("I;16", "I;16B", "I;16L", "I", "F"):
         arr = np.asarray(img, dtype=np.float32)
@@ -57,14 +59,14 @@ def save_gray(arr: np.ndarray, path: str, dpi: int = 300) -> str:
 
 
 def save_gray16(arr: np.ndarray, path: str, dpi: int = 300) -> str:
-    """16-bit grayscale PNG (άσπρο = ψηλό). Για height maps."""
+    """16-bit grayscale PNG (white = high). For height maps."""
     out = (np.clip(arr, 0, 1) * 65535.0 + 0.5).astype(np.uint16)
     Image.fromarray(out).save(path, dpi=(dpi, dpi))
     return path
 
 
 def save_mask_binary(mask: np.ndarray, path: str, dpi: int = 300, black_is_ink: bool = True) -> str:
-    """1-bit PNG. black_is_ink=True: μαύρο = μελάνι (σύμβαση RIP)."""
+    """1-bit PNG. black_is_ink=True: black = ink (RIP convention)."""
     m = mask > 0.5 if mask.dtype != bool else mask
     out = (~m if black_is_ink else m).astype(np.uint8) * 255
     Image.fromarray(out, "L").convert("1").save(path, dpi=(dpi, dpi))
@@ -72,7 +74,7 @@ def save_mask_binary(mask: np.ndarray, path: str, dpi: int = 300, black_is_ink: 
 
 
 def load_gray(path: str, size: tuple = None) -> np.ndarray:
-    """Φορτώνει grayscale (8 ή 16 bit) ως float32 0..1. size=(w, h)."""
+    """Loads grayscale (8 or 16 bit) as float32 0..1. size=(w, h)."""
     img = Image.open(path)
     if img.mode in ("I;16", "I;16B", "I;16L", "I"):
         arr = np.asarray(img, dtype=np.float32)

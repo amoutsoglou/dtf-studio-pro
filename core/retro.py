@@ -1,18 +1,18 @@
 """
-retro.py - Retro look 1-4 χρωμάτων (screen-print / vintage).
+retro.py - 1-4 colour retro look (screen-print / vintage).
 
-Η εικόνα χωρίζεται σε 1-4 «μελάνια» + χαρτί (χρώμα φόντου), κάθε μελάνι γίνεται
-halftone/μοτίβο στη δική του γωνία και τα μελάνια στοιβάζονται σαν πραγματικό
-τύπωμα (multiply/over). Το αποτέλεσμα είναι εικόνα RGB που τυπώνεται ως CMYK
-(το Grando δεν έχει άλλα spot πέρα από λευκό/βερνίκι).
+The image is split into 1-4 "inks" + paper (background colour); each ink becomes
+a halftone/pattern at its own angle and the inks are stacked like a real print
+(multiply/over). The result is an RGB image printed as CMYK
+(the Grando has no spot channels other than white/varnish).
 
-Διαχωρισμός:
-  match : για κάθε χρώμα βρίσκεται ο συνδυασμός κάλυψης μελανιών που, αφού
-          προσομοιωθεί η στοίβαξη πάνω στο χαρτί, δίνει το πλησιέστερο χρώμα.
-          Προϋπολογίζεται σε πίνακα 17³ (LUT) και διαβάζεται με τριγραμμική παρεμβολή.
-  tint  : κάθε μελάνι καλύπτει μια ζώνη φωτεινότητας (σκούρο μελάνι μόνο στις σκιές).
-Εφέ: τραχύτητα κουκκίδων, fade (ανομοιόμορφη κάλυψη), σκόνη, κόκκος χαρτιού,
-drift (μετατόπιση πλακών/κακή εγγραφή).
+Separation:
+  match : for each colour, find the ink coverage combination which, after
+          simulating the stacking on the paper, gives the closest colour.
+          Precomputed into a 17^3 table (LUT) and read with trilinear interpolation.
+  tint  : each ink covers a lightness band (dark ink only in the shadows).
+Effects: dot roughness, fade (uneven coverage), dust, paper grain,
+drift (plate shift / misregistration).
 """
 from dataclasses import dataclass, field
 from typing import List, Tuple
@@ -37,7 +37,7 @@ def hex_rgb(h: str) -> np.ndarray:
 
 
 def ink_lum(rgb) -> float:
-    """Αντιληπτή φωτεινότητα μελανιού (luma + λίγο βάρος στον κορεσμό)."""
+    """Perceived ink lightness (luma + a little weight on saturation)."""
     r, g, b = (float(x) for x in rgb)
     y = 0.299 * r + 0.587 * g + 0.114 * b
     sat = max(r, g, b) - min(r, g, b)
@@ -46,8 +46,8 @@ def ink_lum(rgb) -> float:
 
 def auto_order(inks: List[np.ndarray], paper: np.ndarray) -> List[int]:
     """
-    Σειρά εκτύπωσης: ανοιχτό πρώτο, σκούρο από πάνω (όπως στη μεταξοτυπία το
-    σκούρο «κλειδώνει» το σχέδιο). Σε σκούρο χαρτί το πρώτο (ανοιχτό) γίνεται καλυπτική βάση.
+    Print order: light first, dark on top (as in screen printing, the dark
+    ink "keys" the design). On dark paper the first (light) ink becomes an opaque base.
     """
     idx = sorted(range(len(inks)), key=lambda i: ink_lum(inks[i]), reverse=True)
     return idx
@@ -55,8 +55,8 @@ def auto_order(inks: List[np.ndarray], paper: np.ndarray) -> List[int]:
 
 def stack(paper, inks, covs, multiply: float, opaque_first: bool):
     """
-    Προσομοίωση στοίβαξης. paper (...,3), inks [(3,)], covs [(...)] 0..1.
-    multiply 0..1: 1 = διαφανή μελάνια (πολλαπλασιασμός), 0 = καλυπτικά.
+    Stacking simulation. paper (...,3), inks [(3,)], covs [(...)] 0..1.
+    multiply 0..1: 1 = transparent inks (multiply), 0 = opaque.
     """
     c = np.array(paper, np.float32, copy=True)
     for i, (ink, k) in enumerate(zip(inks, covs)):
@@ -71,7 +71,7 @@ def stack(paper, inks, covs, multiply: float, opaque_first: bool):
 
 
 def build_lut(paper, inks, multiply, opaque_first, ink_saving=0.004):
-    """LUT [N,N,N,nInk]: RGB -> κάλυψη ανά μελάνι (ελάχιστη απόσταση χρώματος)."""
+    """LUT [N,N,N,nInk]: RGB -> coverage per ink (minimum colour distance)."""
     n = len(inks)
     lv = np.array(LEVELS, np.float32)
     combos = np.stack(np.meshgrid(*[lv] * n, indexing="ij"), -1).reshape(-1, n)
@@ -80,12 +80,12 @@ def build_lut(paper, inks, multiply, opaque_first, ink_saving=0.004):
     g = np.linspace(0, 1, LUT_N, dtype=np.float32)
     grid = np.stack(np.meshgrid(g, g, g, indexing="ij"), -1).reshape(-1, 3)
     d = (grid ** 2).sum(1)[:, None] - 2 * grid @ cols.T + (cols ** 2).sum(1)[None]
-    d += ink_saving * combos.sum(1)[None]   # ίδιο χρώμα -> λιγότερο μελάνι
+    d += ink_saving * combos.sum(1)[None]   # same colour -> less ink
     return combos[d.argmin(1)].reshape(LUT_N, LUT_N, LUT_N, n)
 
 
 def lut_lookup(rgb, lut, chunk=1 << 20):
-    """Τριγραμμική ανάγνωση LUT για εικόνα (H,W,3) -> (H,W,nInk)."""
+    """Trilinear LUT lookup for an image (H,W,3) -> (H,W,nInk)."""
     h, w = rgb.shape[:2]
     flat = rgb.reshape(-1, 3)
     out = np.empty((flat.shape[0], lut.shape[-1]), np.float32)
@@ -107,7 +107,7 @@ def lut_lookup(rgb, lut, chunk=1 << 20):
 
 
 def tint_coverage(L, n, contrast):
-    """Ζώνες φωτεινότητας: μελάνι 0 = πιο σκούρο, καλύπτει μόνο τις σκιές."""
+    """Lightness bands: ink 0 = darkest, covers only the shadows."""
     width = max(0.01, (1 - contrast) / n)
     out = []
     for i in range(n):
@@ -123,7 +123,7 @@ def plate_angles(base: float, n: int, shape: str) -> List[float]:
 
 
 def plate_offsets_px(n: int, drift_mm: float, dpi: int, seed: int = 0) -> List[Tuple[int, int]]:
-    """Μετατόπιση πλακών σε κύκλο (ελλειπτική διασπορά), μικρότερη στις τελευταίες."""
+    """Plate offsets around a circle (elliptical spread), smaller for the last plates."""
     if drift_mm <= 0 or n < 2:
         return [(0, 0)] * n
     base = drift_mm / 25.4 * dpi
@@ -148,29 +148,29 @@ def shift(a: np.ndarray, dx: int, dy: int) -> np.ndarray:
 
 
 def _uniform_noise(h, w, period_px, seed):
-    """Ομαλός θόρυβος με περίπου ομοιόμορφη κατανομή 0..1."""
+    """Smooth noise with an approximately uniform 0..1 distribution."""
     n = smooth_noise(h, w, period_px, seed)
     return 1.0 / (1.0 + np.exp(-1.702 * n))
 
 
 def fade_factor(h, w, fade, dpi, seed):
-    """Ανομοιόμορφη κάλυψη (παλιό/ξεθωριασμένο τύπωμα): πολλαπλασιαστής 0.6..1."""
+    """Uneven coverage (old/faded print): multiplier 0.6..1."""
     if fade <= 0:
         return None
-    per = max(4.0, 12.0 / 25.4 * dpi)  # ~12mm κηλίδες
+    per = max(4.0, 12.0 / 25.4 * dpi)  # ~12mm blotches
     m = _uniform_noise(h, w, per, seed + 101) * 0.7 + _uniform_noise(h, w, per / 4, seed + 102) * 0.3
     return (1 - 0.4 * fade / 100.0 * m).astype(np.float32)
 
 
 def dust_mask(h, w, dust, dpi, seed):
-    """Αραιά στίγματα/γρατζουνιές όπου λείπει μελάνι (True = χωρίς μελάνι)."""
+    """Sparse specks/scratches where ink is missing (True = no ink)."""
     if dust <= 0:
         return None
-    per = max(1.5, 0.25 / 25.4 * dpi)  # στίγματα ~0.25mm
+    per = max(1.5, 0.25 / 25.4 * dpi)  # specks ~0.25mm
     n = _uniform_noise(h, w, per, seed + 201)
     thr = 1 - 0.06 * (dust / 100.0) ** 1.5
     m = n > thr
-    # λίγες λεπτές γρατζουνιές
+    # a few thin scratches
     k = int(dust / 25)
     if k > 0:
         rng = np.random.default_rng(seed + 202)
@@ -186,7 +186,7 @@ def dust_mask(h, w, dust, dpi, seed):
 
 
 def paper_grain(h, w, grain, dpi, seed):
-    """Κόκκος χαρτιού: πολλαπλασιαστής φωτεινότητας χαρτιού ~1±grain."""
+    """Paper grain: paper lightness multiplier ~1±grain."""
     if grain <= 0:
         return None
     per = max(1.0, 0.15 / 25.4 * dpi)
@@ -196,10 +196,10 @@ def paper_grain(h, w, grain, dpi, seed):
 
 @dataclass
 class RetroResult:
-    rgb: np.ndarray                 # (H,W,3) προσομοίωση τυπώματος
-    ink_any: np.ndarray             # bool: υπάρχει μελάνι
-    plates: List[np.ndarray] = field(default_factory=list)   # bool ανά μελάνι
-    inks: List[str] = field(default_factory=list)            # hex ανά πλάκα (σειρά εκτύπωσης)
+    rgb: np.ndarray                 # (H,W,3) print simulation
+    ink_any: np.ndarray             # bool: ink present
+    plates: List[np.ndarray] = field(default_factory=list)   # bool per ink
+    inks: List[str] = field(default_factory=list)            # hex per plate (print order)
     coverage: List[float] = field(default_factory=list)
 
 
@@ -209,7 +209,7 @@ def retro_settings_inks(s) -> List[str]:
 
 
 def apply_retro(rgb: np.ndarray, s, dpi: int) -> RetroResult:
-    """rgb (H,W,3) float 0..1 -> RetroResult. s: JobSettings (πεδία retro_*)."""
+    """rgb (H,W,3) float 0..1 -> RetroResult. s: JobSettings (retro_* fields)."""
     h, w = rgb.shape[:2]
     seed = int(s.retro_seed)
     hexes = retro_settings_inks(s)
@@ -220,19 +220,19 @@ def apply_retro(rgb: np.ndarray, s, dpi: int) -> RetroResult:
     if s.retro_auto_sort:
         order = auto_order(inks, paper)
         if ink_lum(paper) < 0.4:
-            # σκούρο χαρτί: πρώτο το πιο ανοιχτό, καλυπτικό (σαν underbase)
+            # dark paper: lightest ink first, opaque (like an underbase)
             opaque = True
         inks = [inks[i] for i in order]
         hexes = [hexes[i] for i in order]
     n = len(inks)
 
-    # φωτεινότητα / αντίθεση
+    # brightness / contrast
     x = rgb.astype(np.float32)
     br, ct = float(s.retro_brightness) / 100.0, float(s.retro_contrast) / 100.0
     if br or ct:
         x = np.clip((x - 0.5) * (1 + ct) + 0.5 + br, 0, 1)
 
-    # κάλυψη ανά μελάνι
+    # coverage per ink
     if s.retro_sep == "tint":
         L = x[..., 0] * 0.299 + x[..., 1] * 0.587 + x[..., 2] * 0.114
         dark_first = sorted(range(n), key=lambda i: ink_lum(inks[i]))

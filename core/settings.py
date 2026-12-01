@@ -1,12 +1,12 @@
 """
-settings.py - Όλες οι ρυθμίσεις μιας εργασίας + προεπιλογές ανά μηχανή/λειτουργία.
+settings.py - All settings of a job + defaults per machine/mode.
 
-Σειρές εκτύπωσης (τεκμηριωμένες):
-  UV DTF αυτοκόλλητο (Grando, A-film): White -> CMYK -> Varnish, Mirror OFF
-      (το πρώτο στρώμα ακουμπά την κόλλα = κάτω πλευρά, το βερνίκι βγαίνει πάνω)
-  Ανάγλυφο: ... -> Varnish relief passes (σωρευτικά) -> Varnish seal
-  Διπλή όψη (γυαλί/ακρυλικό): Back CMYK (mirror) -> White (blocker) -> Front CMYK -> Varnish
-  DTF ρούχα (PET film): CMYK -> White, Mirror ON
+Print orders (documented):
+  UV DTF sticker (Grando, A-film): White -> CMYK -> Varnish, Mirror OFF
+      (the first layer touches the glue = bottom side, the varnish ends up on top)
+  Relief: ... -> Varnish relief passes (cumulative) -> Varnish seal
+  Double-sided (glass/acrylic): Back CMYK (mirror) -> White (blocker) -> Front CMYK -> Varnish
+  DTF garments (PET film): CMYK -> White, Mirror ON
 """
 import json
 from dataclasses import dataclass, field, asdict, fields
@@ -15,18 +15,18 @@ from typing import Dict, List
 
 MACHINES = {
     "uv": "UV Flatbed / UV DTF (Grando 6090)",
-    "dtf": "DTF ρούχα (ρολό 60cm)",
+    "dtf": "DTF garments (60cm roll)",
 }
 
-# key: (machine, τίτλος, περιγραφή)
+# key: (machine, title, description) - plain English, translated with tr() where displayed
 MODES = {
-    "sticker":        ("uv",  "Αυτοκόλλητο UV DTF",        "White → CMYK → Varnish · Mirror OFF"),
-    "sticker_relief": ("uv",  "Αυτοκόλλητο με ανάγλυφο",   "White → CMYK → Varnish relief → Seal"),
-    "photo_relief":   ("uv",  "Ανάγλυφο σε αντικείμενο",   "(White) → CMYK → Varnish relief → Seal"),
-    "double":         ("uv",  "Διπλή όψη γυαλί/ακρυλικό",  "Back(mirror) → White → Front → Varnish"),
-    "calib":          ("uv",  "Βαθμονόμηση ύψους",          "Τετράγωνα 1…N περάσματα → µm/πέρασμα"),
-    "dtf":            ("dtf", "DTF ρούχο",                  "CMYK → White · Mirror ON · choke"),
-    "gang":           ("dtf", "Gang sheet 60cm",            "Πολλά σχέδια σε ρολό · nesting"),
+    "sticker":        ("uv",  "UV DTF sticker",            "White → CMYK → Varnish · Mirror OFF"),
+    "sticker_relief": ("uv",  "Sticker with relief",       "White → CMYK → Varnish relief → Seal"),
+    "photo_relief":   ("uv",  "Relief on object",          "(White) → CMYK → Varnish relief → Seal"),
+    "double":         ("uv",  "Double-sided glass/acrylic", "Back(mirror) → White → Front → Varnish"),
+    "calib":          ("uv",  "Height calibration",        "Squares 1…N passes → µm/pass"),
+    "dtf":            ("dtf", "DTF garment",               "CMYK → White · Mirror ON · choke"),
+    "gang":           ("dtf", "Gang sheet 60cm",            "Many designs on a roll · nesting"),
 }
 
 RELIEF_MODES = ("sticker_relief", "photo_relief", "calib")
@@ -37,39 +37,39 @@ class JobSettings:
     machine: str = "uv"
     mode: str = "sticker"
 
-    # Μέγεθος
+    # Size
     dpi: int = 720
-    width_cm: float = 0.0          # 0 = από το αρχείο
+    width_cm: float = 0.0          # 0 = from the file
     height_cm: float = 0.0
-    size_lock_ratio: bool = False  # κλείδωμα αναλογίας: αλλάζεις το ένα → το άλλο μόνο του
+    size_lock_ratio: bool = False  # aspect lock: change one -> the other follows
     mirror: bool = False
 
-    # Φόντο
+    # Background
     bg_mode: str = "none"          # none/auto/white/black/color
     bg_color: str = "#ffffff"
     bg_tolerance: float = 0.12
-    alpha_threshold: float = 0.04  # κάτω από αυτό = διάφανο
+    alpha_threshold: float = 0.04  # below this = transparent
 
-    # Λευκό
+    # White
     white_enabled: bool = True
     white_choke_mm: float = 0.18
     white_passes: int = 2
     white_tint: float = 100.0      # %
-    white_soft_edges: bool = True  # halftone στις ημιδιάφανες άκρες
+    white_soft_edges: bool = True  # halftone on semi-transparent edges
 
-    # DTF ειδικά
-    knockout_black: bool = False   # μαύρο = χρώμα υφάσματος, όχι μελάνι
+    # DTF specific
+    knockout_black: bool = False   # black = fabric colour, not ink
     knockout_level: float = 0.10   # luminance
     knockout_soft: float = 0.08
-    halftone_alpha: bool = True    # ημιδιαφάνειες -> κουκκίδες
+    halftone_alpha: bool = True    # semi-transparency -> dots
     ht_mode: str = "am"            # am/fm/bayer/threshold
     ht_lpi: float = 45.0
     ht_angle: float = 22.5
     ht_shape: str = "round"        # round/ellipse/square/line/cross/dash/wave/crosswave/dashwave/circles
-    ht_roughness: float = 0.0      # 0..100 οργανικές άκρες κουκκίδων
+    ht_roughness: float = 0.0      # 0..100 organic dot edges
     dot_gain: float = 12.0         # %
 
-    # Retro look 1-4 χρωμάτων (εφέ εικόνας πριν τον διαχωρισμό)
+    # 1-4 colour retro look (image effect before separation)
     retro_enabled: bool = False
     retro_inks: int = 2
     retro_ink1: str = "#1d2a4a"
@@ -77,12 +77,12 @@ class JobSettings:
     retro_ink3: str = "#f2b632"
     retro_ink4: str = "#2f8f83"
     retro_paper: str = "#f3ead8"
-    retro_print_paper: bool = False  # True: τυπώνεται και το χρώμα χαρτιού (όλη η επιφάνεια)
+    retro_print_paper: bool = False  # True: the paper colour is printed too (whole area)
     retro_sep: str = "match"         # match/tint
     retro_auto_sort: bool = True
     retro_opaque_first: bool = False
-    retro_multiply: float = 60.0     # % διαφάνεια μελανιών
-    retro_pattern: str = "round"     # σχήμα ή fm/solid
+    retro_multiply: float = 60.0     # % ink transparency
+    retro_pattern: str = "round"     # shape or fm/solid
     retro_lpi: float = 25.0
     retro_angle: float = 15.0
     retro_roughness: float = 30.0
@@ -94,9 +94,9 @@ class JobSettings:
     retro_drift_mm: float = 0.0
     retro_seed: int = 1
 
-    # Υφή βερνικιού από μοτίβο (UV)
+    # Varnish texture from a pattern (UV)
     vtex_enabled: bool = False
-    vtex_pattern: str = "line"       # σχήματα halftone ή grain
+    vtex_pattern: str = "line"       # halftone shapes or grain
     vtex_source: str = "fixed"       # fixed/luma/dark
     vtex_coverage: float = 40.0      # %
     vtex_lpi: float = 20.0
@@ -104,28 +104,28 @@ class JobSettings:
     vtex_roughness: float = 0.0
     vtex_passes: int = 2
 
-    # Βερνίκι
+    # Varnish
     varnish_enabled: bool = True
     varnish_tint: float = 70.0     # %
     varnish_seal_passes: int = 1
     varnish_spread_mm: float = 0.0
 
-    # Αυτοκόλλητο
+    # Sticker
     border_mm: float = 3.0
     border_style: str = "white"    # white/clear/none
     border_smooth_mm: float = 1.0
     cut_contour: bool = True
     cut_offset_mm: float = 0.0
 
-    # Ανάγλυφο
+    # Relief
     relief_ink: str = "varnish"    # varnish/white
-    relief_tint: float = 100.0     # % μελανιού ανά πέρασμα ανάγλυφου (ίδιο με βαθμονόμηση)
+    relief_tint: float = 100.0     # % ink per relief pass (same as calibration)
     relief_source: str = "hybrid"  # hybrid/volume/luma/detail/edges/ai/file
     relief_height_mm: float = 0.5
-    um_per_pass: float = 30.0      # από βαθμονόμηση
-    passes_override: int = 0       # 0 = αυτόματα από ύψος/µm
+    um_per_pass: float = 30.0      # from calibration
+    passes_override: int = 0       # 0 = automatic from height/µm
     volume_mm: float = 3.0
-    volume_regions: bool = True    # φούσκωμα ανά χρωματική περιοχή
+    volume_regions: bool = True    # inflation per colour region
     regions_k: int = 6
     detail_mm: float = 1.0
     detail_weight: float = 0.35
@@ -136,16 +136,16 @@ class JobSettings:
     relief_invert: bool = False
     relief_base: float = 0.0       # 0..1
     relief_cut: float = 0.03       # 0..1
-    edge_slope_mm: float = 0.6     # ράμπα στις άκρες (αποφυγή head strike)
-    min_island_mm2: float = 0.25   # αφαίρεση μικρών νησίδων ανά πέρασμα
+    edge_slope_mm: float = 0.6     # ramp at the edges (avoid head strike)
+    min_island_mm2: float = 0.25   # remove small islands per pass
     pass_order: str = "bottom_up"  # bottom_up / top_down
     depth_file: str = ""
     ai_model: str = ""
 
-    # Διπλή όψη
+    # Double-sided
     back_path: str = ""
 
-    # Βαθμονόμηση
+    # Calibration
     calib_steps: int = 10
     calib_square_mm: float = 15.0
     calib_gap_mm: float = 4.0
@@ -157,13 +157,13 @@ class JobSettings:
     gang_rotate: bool = True
     gang_copies: Dict[str, int] = field(default_factory=dict)
 
-    # Έξοδος
+    # Output
     layout: str = "single"         # single/pages/files
     spot_white: str = "White"
     spot_varnish: str = "RDG_GLOSS"
     spot_cut: str = "CutContour"
-    spot_white_override_pct: float = 0.0      # 0 = από καρτέλα Λευκό (white_tint)
-    spot_varnish_override_pct: float = 0.0    # 0 = από καρτέλα Βερνίκι (varnish_tint)
+    spot_white_override_pct: float = 0.0      # 0 = from the White tab (white_tint)
+    spot_varnish_override_pct: float = 0.0    # 0 = from the Varnish tab (varnish_tint)
     export_pngs: bool = False
     outdir: str = ""
 
@@ -190,7 +190,7 @@ class JobSettings:
         return max(1, int(round(self.relief_height_mm * 1000.0 / um)))
 
 
-# Προεπιλογές ανά λειτουργία (εφαρμόζονται όταν αλλάζει mode)
+# Defaults per mode (applied when the mode changes)
 MODE_DEFAULTS = {
     "sticker": dict(machine="uv", dpi=720, mirror=False, white_enabled=True, white_passes=2,
                     white_choke_mm=0.18, varnish_enabled=True, varnish_tint=70.0,
@@ -222,7 +222,7 @@ MODE_DEFAULTS = {
 
 def apply_mode_defaults(s: JobSettings, mode: str) -> JobSettings:
     s.mode = mode
-    s.layout = "single"   # μόνο το calib το αλλάζει σε pages
+    s.layout = "single"   # only calib changes it to pages
     for k, v in MODE_DEFAULTS.get(mode, {}).items():
         setattr(s, k, v)
     return s

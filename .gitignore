@@ -6,12 +6,17 @@ dist/
 __pycache__/
 *.pyc
 
-# προφίλ ICC: η άδεια της ECI δεν επιτρέπει αναδιανομή (δες profiles/README.md)
+# ICC profiles: ECI licence does not allow redistribution (see profiles/README.md)
 profiles/*.icc
 profiles/*.icm
 
-# αρχεία πελατών / αποτελέσματα
+# user images / outputs
 *.jpg
 *.jpeg
 *_flexi.pdf
 *_layers/
+
+# AI models / local settings
+*.onnx
+settings.json
+.env

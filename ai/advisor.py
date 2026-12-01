@@ -1,10 +1,10 @@
 """
-advisor.py - Προτάσεις ρυθμίσεων.
+advisor.py - Settings suggestions.
 
-1. analyze_image(): μετρήσεις χωρίς AI (διαφάνεια, φόντο, αντίθεση, λεπτομέρεια,
-   λεπτές γραμμές, σκούρα σημεία) -> κανόνες -> προτάσεις με αιτιολόγηση.
-2. ai_suggest(): στέλνει τις μετρήσεις (+ μικρογραφία αν το μοντέλο βλέπει)
-   στο LLM και παίρνει JSON με αλλαγές. Μόνο γνωστά πεδία με όρια γίνονται δεκτά.
+1. analyze_image(): measurements without AI (transparency, background, contrast, detail,
+   thin lines, dark spots) -> rules -> suggestions with reasoning.
+2. ai_suggest(): sends the measurements (+ thumbnail if the model can see)
+   to the LLM and gets JSON with changes. Only known fields with limits are accepted.
 """
 import io
 import json
@@ -14,7 +14,7 @@ from typing import Dict, List, Tuple
 
 from core.settings import JobSettings, MODES
 
-# πεδία που επιτρέπεται να αλλάξει το AI + όρια
+# fields the AI is allowed to change + limits
 ALLOWED = {
     "white_choke_mm": (0.0, 1.0), "white_passes": (1, 4), "white_tint": (0, 100),
     "varnish_tint": (0, 100), "varnish_spread_mm": (0, 2), "varnish_seal_passes": (1, 3),
@@ -51,7 +51,7 @@ def analyze_image(rgba: np.ndarray) -> Dict:
     g = (np.clip(L, 0, 1) * 255).astype(np.uint8)
     edges = cv2.Canny(g, 40, 120) > 0
     lap = float(cv2.Laplacian(L, cv2.CV_32F)[m].var()) if m.any() else 0.0
-    # λεπτές γραμμές: ό,τι εξαφανίζεται με opening 3px
+    # thin lines: what disappears with 3px opening
     thin = 0.0
     if m.any():
         op = cv2.morphologyEx(m.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)) > 0
@@ -78,34 +78,35 @@ def analyze_image(rgba: np.ndarray) -> Dict:
 
 
 def rule_suggest(info: Dict, s: JobSettings) -> Tuple[Dict, List[str]]:
+    from core.i18n import tr
     ch, why = {}, []
     if not info["has_alpha"] and info["border_uniform"]:
         b = info["border_rgb"]
         mode = "white" if min(b) > 0.9 else ("black" if max(b) < 0.1 else "auto")
         ch["bg_mode"] = mode
-        why.append(f"Δεν υπάρχει διαφάνεια και το φόντο είναι ομοιόμορφο: αφαίρεση φόντου ({mode}).")
+        why.append(tr("No transparency and background is uniform: remove background ({mode}).", mode=mode))
     if info["thin_lines"] > 0.08:
         ch["white_choke_mm"] = min(s.white_choke_mm, 0.10)
-        why.append("Πολλές λεπτές γραμμές: μικρότερο choke λευκού ώστε να μη χαθούν.")
+        why.append(tr("Many thin lines: smaller white choke so they are not lost."))
     if s.mode in ("dtf", "gang"):
         if info["semi_transparent"] > 0.05:
             ch["halftone_alpha"] = True
-            why.append("Υπάρχουν ημιδιαφάνειες: halftone στο alpha για μαλακό τελείωμα στο ύφασμα.")
+            why.append(tr("Semi-transparent areas present: halftone on alpha for softer fabric hand."))
         if info["dark_fraction"] > 0.25:
             ch["knockout_black"] = True
-            why.append("Πολύ μαύρο: knockout μαύρου (το ύφασμα δίνει το μαύρο, μαλακότερο στάμπα).")
+            why.append(tr("Large dark areas: black knockout (fabric provides the black, softer hand)."))
     if s.is_relief:
         if info["photo_like"]:
             ch.update(relief_source="hybrid", detail_weight=0.45, volume_mm=max(2.0, s.volume_mm))
-            why.append("Φωτογραφία: hybrid ανάγλυφο με περισσότερη λεπτομέρεια.")
+            why.append(tr("Photograph: hybrid relief with more detail."))
         elif info["palette_size"] < 40:
             ch.update(relief_source="volume", volume_regions=True, detail_weight=0.15,
                       regions_k=int(np.clip(info["palette_size"] // 3, 3, 8)))
-            why.append("Λίγα χρώματα (λογότυπο/cartoon): φούσκωμα ανά χρωματική περιοχή.")
+            why.append(tr("Few colours (logo/cartoon): inflate per colour region."))
         if info["thin_lines"] > 0.08:
             ch["edge_slope_mm"] = 0.3
             ch["relief_blur_mm"] = 0.1
-            why.append("Λεπτές γραμμές: μικρότερη ράμπα άκρων και blur για να κρατήσουν ύψος.")
+            why.append(tr("Thin lines: smaller edge ramp and blur to retain height."))
     return ch, why
 
 
@@ -127,20 +128,22 @@ def validate(changes: Dict) -> Dict:
     return out
 
 
-SYSTEM = """Είσαι ειδικός εκτύπωσης UV DTF / DTF (Grando 6090 UV flatbed με Flexi RIP, DTF ρολό 60cm).
-Ξέρεις: choke λευκού, περάσματα, βερνίκι, ανάγλυφο με σωρευτικά περάσματα βερνικιού, halftone, dot gain.
-Απαντάς στα ελληνικά, σύντομα και πρακτικά."""
+SYSTEM = """You are a UV DTF / DTF printing specialist (Grando 6090 UV flatbed with Flexi RIP, DTF 60cm roll).
+You know: white choke, passes, varnish, relief with cumulative varnish passes, halftone, dot gain.
+Answer in English, briefly and practically."""
 
 
 def ai_suggest(cfg, rgba: np.ndarray, s: JobSettings, use_image=False) -> Tuple[Dict, str]:
     from ai.client import chat, extract_json
+    from core.i18n import get_lang
     info = analyze_image(rgba)
     cur = {k: getattr(s, k) for k in list(ALLOWED) + list(ENUMS) + list(BOOLS) if hasattr(s, k)}
-    prompt = (f"Λειτουργία: {s.mode} ({MODES[s.mode][1]}), μηχανή {s.machine}, DPI {s.dpi}.\n"
-              f"Ανάλυση εικόνας: {json.dumps(info, ensure_ascii=False)}\n"
-              f"Τρέχουσες ρυθμίσεις: {json.dumps(cur, ensure_ascii=False)}\n"
-              f"Επιτρεπτά πεδία και όρια: {json.dumps(ALLOWED)}; enums: {json.dumps(ENUMS)}; bool: {list(BOOLS)}\n"
-              'Απάντησε ΜΟΝΟ με JSON: {"changes": {πεδίο: τιμή}, "reason": "εξήγηση στα ελληνικά"}')
+    lang_line = "Answer in Greek." if get_lang() == "el" else "Answer in English."
+    prompt = (f"Mode: {s.mode} ({MODES[s.mode][1]}), machine {s.machine}, DPI {s.dpi}.\n"
+              f"Image analysis: {json.dumps(info, ensure_ascii=False)}\n"
+              f"Current settings: {json.dumps(cur, ensure_ascii=False)}\n"
+              f"Allowed fields and limits: {json.dumps(ALLOWED)}; enums: {json.dumps(ENUMS)}; bool: {list(BOOLS)}\n"
+              f'Reply ONLY with JSON: {{"changes": {{field: value}}, "reason": "explanation"}} {lang_line}')
     img = None
     if use_image:
         from PIL import Image
@@ -157,13 +160,13 @@ def ai_suggest(cfg, rgba: np.ndarray, s: JobSettings, use_image=False) -> Tuple[
 
 
 def settings_context(s: JobSettings, result=None) -> str:
-    """Σύνοψη για το chat ώστε ο βοηθός να ξέρει τι κάνει ο χρήστης."""
-    t = f"Τρέχουσα εργασία: {MODES.get(s.mode, ('', s.mode))[1]}, DPI {s.dpi}, choke {s.white_choke_mm}mm, " \
-        f"λευκό {s.white_passes} περάσματα, βερνίκι {s.varnish_tint}%."
+    """Summary for the chat so the assistant knows what the user is doing."""
+    t = f"Current job: {MODES.get(s.mode, ('', s.mode))[1]}, DPI {s.dpi}, choke {s.white_choke_mm}mm, " \
+        f"white {s.white_passes} passes, varnish {s.varnish_tint}%."
     if s.is_relief:
-        t += f" Ανάγλυφο {s.relief_height_mm}mm, {s.um_per_pass}µm/πέρασμα, πηγή {s.relief_source}."
+        t += f" Relief {s.relief_height_mm}mm, {s.um_per_pass}µm/pass, source {s.relief_source}."
     if result is not None:
-        t += f" Σειρά: {result.sequence_text()}. Μέγεθος {result.width_mm:.0f}x{result.height_mm:.0f}mm."
+        t += f" Sequence: {result.sequence_text()}. Size {result.width_mm:.0f}x{result.height_mm:.0f}mm."
         if result.warnings:
-            t += " Προειδοποιήσεις: " + "; ".join(result.warnings)
+            t += " Warnings: " + "; ".join(result.warnings)
     return t

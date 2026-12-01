@@ -1,27 +1,27 @@
 """
-theme.py - Σκούρο (black) θέμα: ttk styles + tk option database.
+theme.py - Dark (black) theme: ttk styles + tk option database.
 
-Καλείται μία φορά στην εκκίνηση (MainWindow._style). Τα widgets που έχουν
-ρητό χρώμα (hardcoded) παίρνουν τις σταθερές από εδώ.
+Called once at startup (MainWindow._style). Widgets with an explicit
+(hardcoded) colour take their constants from here.
 """
 import tkinter as tk
 from tkinter import ttk
 
-# ---- παλέτα
-BG = "#1b1c20"        # παράθυρο / φόντο
-PANEL = "#232429"     # πλαίσια, ενότητες, καρτέλες
+# ---- palette
+BG = "#1b1c20"        # window / background
+PANEL = "#232429"     # frames, sections, tabs
 WIDGET = "#2b2c33"    # entries, listbox, text, treeview
-TAB = "#2f3038"       # ενεργή καρτέλα / headings
-FG = "#e8e8ed"        # κείμενο
-DIM = "#9b9ba6"       # δευτερεύον κείμενο
-ACCENT = "#4f8fd6"    # μπλε accent
-LINK = "#8fb8e8"      # ανοιχτό μπλε κείμενο
-SELECT = "#2f5f96"    # επιλογή
-BORDER = "#3a3b44"    # περιγράμματα
-WARN = "#e0a33d"      # προειδοποιήσεις
-ERR = "#ff8080"       # σφάλματα
+TAB = "#2f3038"       # active tab / headings
+FG = "#e8e8ed"        # text
+DIM = "#9b9ba6"       # secondary text
+ACCENT = "#4f8fd6"    # blue accent
+LINK = "#8fb8e8"      # light blue text
+SELECT = "#2f5f96"    # selection
+BORDER = "#3a3b44"    # borders
+WARN = "#e0a33d"      # warnings
+ERR = "#ff8080"       # errors
 CANVAS = "#141519"    # viewer
-BTN = "#33343c"       # κουμπιά
+BTN = "#33343c"       # buttons
 BTN_ACTIVE = "#40424d"
 TOOLTIP_BG = "#2f3038"
 
@@ -29,7 +29,7 @@ TOOLTIP_BG = "#2f3038"
 def apply_theme(root: tk.Tk):
     st = ttk.Style(root)
     try:
-        st.theme_use("clam")          # clam δέχεται πλήρη restyle
+        st.theme_use("clam")          # clam allows a full restyle
     except tk.TclError:
         pass
 
@@ -110,7 +110,7 @@ def apply_theme(root: tk.Tk):
     root.option_add("*Listbox.selectForeground", FG)
     root.option_add("*Canvas.background", CANVAS)
     root.option_add("*Label.foreground", FG)
-    # αναδυόμενη λίστα του Combobox
+    # Combobox popup list
     root.option_add("*TCombobox*Listbox.background", WIDGET)
     root.option_add("*TCombobox*Listbox.foreground", FG)
     root.option_add("*TCombobox*Listbox.selectBackground", SELECT)
@@ -118,6 +118,6 @@ def apply_theme(root: tk.Tk):
 
 
 def menu(parent, **kw):
-    """tk.Menu με σκούρα χρώματα (σε Windows ίσως αγνοηθούν — native rendering)."""
+    """tk.Menu with dark colours (may be ignored on Windows - native rendering)."""
     return tk.Menu(parent, tearoff=0, bg=BG, fg=FG, activebackground=SELECT,
                    activeforeground=FG, **kw)

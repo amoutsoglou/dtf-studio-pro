@@ -1,9 +1,9 @@
 """
-cost.py - Κοστολόγηση από την ΠΡΑΓΜΑΤΙΚΗ κάλυψη κάθε στρώματος.
+cost.py - Costing from the ACTUAL coverage of each layer.
 
-Μελάνι (ml) = εμβαδόν κάλυψης (m²) * ml/m² ανά 100% πέρασμα * περάσματα.
-Τυπικές τιμές UV (720dpi, 100%): CMYK ~ 8-12 ml/m² (μέσος όρος), λευκό ~ 10-14,
-βερνίκι ~ 10-15 ml/m² ανά πέρασμα. Ρυθμίζονται από τον χρήστη (cost.json).
+Ink (ml) = coverage area (m²) * ml/m² per 100% pass * passes.
+Typical UV values (720dpi, 100%): CMYK ~ 8-12 ml/m² (average), White ~ 10-14,
+Varnish ~ 10-15 ml/m² per pass. Configurable by the user (cost.json).
 """
 from dataclasses import dataclass, asdict, field, fields
 from typing import Dict
@@ -22,7 +22,7 @@ class CostRates:
     substrate_eur_m2: float = 18.0
     machine_eur_h: float = 6.0
     labour_eur_h: float = 12.0
-    print_speed_m2_h: float = 1.2      # ανά πέρασμα (ταχύτητα σε 720dpi)
+    print_speed_m2_h: float = 1.2      # per pass (speed at 720dpi)
     markup_pct: float = 60.0
     min_price: float = 2.0
 
@@ -49,13 +49,17 @@ class CostBreakdown:
     area_m2: float = 0.0
 
     def lines(self):
-        out = [f"Επιφάνεια: {self.area_m2 * 1e4:.1f} cm²",
-               f"Χρόνος εκτύπωσης: ~{self.print_time_min:.1f} λεπτά"]
+        from core.i18n import tr
+        out = [tr("Area: {val:.1f} cm²", val=self.area_m2 * 1e4),
+               tr("Print time: ~{val:.1f} min", val=self.print_time_min)]
         for k, v in self.ink_ml.items():
-            out.append(f"Μελάνι {k}: {v:.2f} ml")
-        out += [f"Μελάνια: {self.ink_eur:.2f} €", f"Υλικό: {self.substrate_eur:.2f} €",
-                f"Μηχανή: {self.machine_eur:.2f} €", f"Εργασία: {self.labour_eur:.2f} €",
-                f"Κόστος: {self.total_cost:.2f} €", f"Τιμή πώλησης: {self.price:.2f} €"]
+            out.append(tr("Ink {k}: {v:.2f} ml", k=k, v=v))
+        out += [tr("Inks: {val:.2f} €", val=self.ink_eur),
+                tr("Substrate: {val:.2f} €", val=self.substrate_eur),
+                tr("Machine: {val:.2f} €", val=self.machine_eur),
+                tr("Labour: {val:.2f} €", val=self.labour_eur),
+                tr("Cost: {val:.2f} €", val=self.total_cost),
+                tr("Sale price: {val:.2f} €", val=self.price)]
         return out
 
 
@@ -71,7 +75,7 @@ def estimate(result, rates: CostRates = None, copies: int = 1, labour_min: float
             continue
         cov_m2 = sp.coverage_mm2(dpi) / 1e6
         if sp.kind == "rgb":
-            # CMYK: μέση πυκνότητα ~ (1 - φωτεινότητα) * 1.6 (TAC), καλυμμένα pixels
+            # CMYK: average density ~ (1 - luminance) * 1.6 (TAC), covered pixels
             a = sp.rgba
             al = a[..., 3]
             if al.sum() > 0:

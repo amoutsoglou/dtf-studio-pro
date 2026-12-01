@@ -1,11 +1,13 @@
 """
-form.py - Φόρμα ρυθμίσεων δεμένη σε dataclass (JobSettings).
-Κάθε πεδίο: slider + spinbox / checkbox / λίστα / αρχείο / χρώμα.
-Αλλαγή τιμής -> setattr στο settings -> on_change(key).
+form.py - Settings form bound to a dataclass (JobSettings).
+Each field: slider + spinbox / checkbox / list / file / colour.
+Value change -> setattr on settings -> on_change(key).
+Labels, tooltips and choice labels are passed through tr() at display time.
 """
 import tkinter as tk
 from tkinter import ttk, filedialog, colorchooser
 
+from core.i18n import tr
 from ui.theme import TOOLTIP_BG, FG as THEME_FG, PANEL
 
 
@@ -32,7 +34,7 @@ class ScrollFrame(ttk.Frame):
             self.canvas.unbind_all("<MouseWheel>")
 
     def _wheel(self, e):
-        # μην κυλάς τη φόρμα όταν ο δείκτης είναι πάνω σε slider/spinbox
+        # don't scroll the form while the pointer is over a slider/spinbox
         w = e.widget
         if isinstance(w, (ttk.Scale, tk.Scale, ttk.Spinbox, ttk.Combobox)):
             return
@@ -50,7 +52,7 @@ class SettingsForm:
 
     # ---------------- builders
     def section(self, parent, title):
-        f = ttk.LabelFrame(parent, text=title, padding=(6, 3))
+        f = ttk.LabelFrame(parent, text=tr(title), padding=(6, 3))
         f.pack(fill="x", pady=(4, 2))
         f.columnconfigure(1, weight=1)
         return f
@@ -65,8 +67,8 @@ class SettingsForm:
         return r
 
     def num(self, parent, key, label, lo, hi, step=0.01, tip=None, integer=False, unit="", scale=1.0):
-        """scale: πολλαπλασιαστής display/μονάδα settings (π.χ. 10 → cm σε settings, mm στην οθόνη)."""
-        r = self._row(parent, key, label + (f" ({unit})" if unit else ""), tip)
+        """scale: display/settings unit multiplier (e.g. 10 -> cm in settings, mm on screen)."""
+        r = self._row(parent, key, tr(label) + (f" ({unit})" if unit else ""), tip)
         var = tk.DoubleVar(value=getattr(self.s, key) * scale)
         sc = ttk.Scale(parent, from_=lo, to=hi, variable=var, orient="horizontal")
         sc.grid(row=r, column=1, sticky="ew", padx=2)
@@ -85,7 +87,7 @@ class SettingsForm:
     def check(self, parent, key, label, tip=None):
         r = parent.grid_size()[1]
         var = tk.BooleanVar(value=bool(getattr(self.s, key)))
-        cb = ttk.Checkbutton(parent, text=label, variable=var, command=lambda: self._commit(key))
+        cb = ttk.Checkbutton(parent, text=tr(label), variable=var, command=lambda: self._commit(key))
         cb.grid(row=r, column=0, columnspan=3, sticky="w", pady=1)
         if tip:
             Tooltip(cb, tip)
@@ -93,9 +95,9 @@ class SettingsForm:
         self.rows[key] = [cb]
 
     def choice(self, parent, key, label, options, tip=None, width=22):
-        """options: [(τιμή, ετικέτα)]"""
-        r = self._row(parent, key, label, tip)
-        labels = [l for _, l in options]
+        """options: [(value, label)]; labels are shown translated."""
+        r = self._row(parent, key, tr(label), tip)
+        labels = [tr(l) for _, l in options]
         var = tk.StringVar()
         cb = ttk.Combobox(parent, values=labels, textvariable=var, state="readonly", width=width)
         cb.grid(row=r, column=1, columnspan=2, sticky="ew", padx=2)
@@ -105,7 +107,7 @@ class SettingsForm:
         self._set_var(key, getattr(self.s, key))
 
     def text(self, parent, key, label, tip=None, browse=None, color=False):
-        r = self._row(parent, key, label, tip)
+        r = self._row(parent, key, tr(label), tip)
         var = tk.StringVar(value=str(getattr(self.s, key)))
         e = ttk.Entry(parent, textvariable=var)
         e.grid(row=r, column=1, sticky="ew", padx=2)
@@ -140,13 +142,13 @@ class SettingsForm:
             return bool(v)
         if k[0] == "choice":
             for val, lab in k[1]:
-                if lab == v:
+                if tr(lab) == v:
                     return val
             return getattr(self.s, key)
         return str(v)
 
     def _live(self, key):
-        # slider σε κίνηση: μόνο ενημέρωση τιμής (το commit γίνεται στο release)
+        # slider moving: only update the value (commit happens on release)
         if self._mute:
             return
         try:
@@ -173,7 +175,7 @@ class SettingsForm:
     def _set_var(self, key, v):
         k = self.kinds[key]
         if k[0] == "choice":
-            lab = next((l for val, l in k[1] if val == v), k[1][0][1] if k[1] else "")
+            lab = next((tr(l) for val, l in k[1] if val == v), tr(k[1][0][1]) if k[1] else "")
             self.vars[key].set(lab)
         elif k[0] == "bool":
             self.vars[key].set(bool(v))
@@ -213,7 +215,7 @@ class Tooltip:
         self.tip = tk.Toplevel(self.w)
         self.tip.wm_overrideredirect(True)
         self.tip.wm_geometry(f"+{x}+{y}")
-        tk.Label(self.tip, text=self.text, background=TOOLTIP_BG, foreground=THEME_FG, relief="solid",
+        tk.Label(self.tip, text=tr(self.text), background=TOOLTIP_BG, foreground=THEME_FG, relief="solid",
                  borderwidth=1, wraplength=320, justify="left", padx=4, pady=2).pack()
 
     def hide(self, _e=None):

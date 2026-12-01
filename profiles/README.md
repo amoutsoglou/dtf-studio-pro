@@ -1,10 +1,10 @@
-# Προφίλ χρώματος (ICC)
+# Colour Profiles (ICC)
 
-Το `ISOcoated_v2_eci.icc` **δεν περιλαμβάνεται** στο repo: η άδεια της ECI δεν επιτρέπει
-ελεύθερη αναδιανομή.
+The `ISOcoated_v2_eci.icc` file is **NOT included** in the repo: the ECI licence does not permit
+free redistribution.
 
-Κατέβασέ το δωρεάν από την ECI (https://www.eci.org → Downloads → «ECI Offset 2009»)
-και βάλε το αρχείο `ISOcoated_v2_eci.icc` σε αυτόν τον φάκελο.
+Download it for free from the ECI (https://www.eci.org → Downloads → "ECI Offset 2009")
+and place the file `ISOcoated_v2_eci.icc` in this folder.
 
-Χωρίς το προφίλ η εφαρμογή δουλεύει κανονικά: το χρώμα μπαίνει στο PDF ως DeviceCMYK
-(απλή μετατροπή) και το Flexi κάνει τη διαχείριση χρώματος με το δικό του προφίλ.
+Without the profile the app works normally: the colour goes into the PDF as DeviceCMYK
+(simple conversion) and Flexi handles colour management with its own profile.

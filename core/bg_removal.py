@@ -1,11 +1,13 @@
 """
-bg_removal.py - Αφαίρεση μονόχρωμου φόντου.
-Flood-fill από τις άκρες + μαλακή μετάβαση (color-to-alpha) στο όριο.
+bg_removal.py - Removal of a solid-colour background.
+Flood-fill from the edges + soft transition (color-to-alpha) at the boundary.
 """
 import numpy as np
 import cv2
 from enum import Enum
 from typing import Optional, Union
+
+from core.i18n import tr
 
 
 class BGMode(Enum):
@@ -21,7 +23,7 @@ def _parse_hex(hex_str: str) -> np.ndarray:
     if len(hx) == 3:
         hx = "".join(c * 2 for c in hx)
     if len(hx) != 6:
-        raise ValueError(f"Άκυρο χρώμα: {hex_str}")
+        raise ValueError(tr("Invalid colour: {c}", c=hex_str))
     return np.array([int(hx[i:i + 2], 16) / 255.0 for i in (0, 2, 4)], dtype=np.float32)
 
 
@@ -46,8 +48,8 @@ def remove_background(rgba: np.ndarray,
     rgb = rgba[..., :3]
     tol = max(1e-3, float(tolerance))
     if mode == BGMode.AUTO:
-        # Κυρίαρχα χρώματα περιγράμματος (π.χ. λευκό φόντο + μαύρες λωρίδες
-        # που αγγίζουν τις άκρες) — αφαιρείται Ο,ΤΙ πιάνεται από τις άκρες.
+        # Dominant border colours (e.g. white background + black bars
+        # touching the edges) - EVERYTHING reachable from the edges is removed.
         border = np.concatenate([rgb[0], rgb[-1], rgb[:, 0], rgb[:, -1]])
         step = max(1, len(border) // 2000)
         samp = border[::step]
@@ -79,7 +81,7 @@ def remove_background(rgba: np.ndarray,
             bg = np.zeros(3, np.float32)
         else:
             if not custom_color:
-                raise ValueError("Χρειάζεται χρώμα φόντου (#RRGGBB)")
+                raise ValueError(tr("A background colour is required (#RRGGBB)"))
             bg = _parse_hex(custom_color)
         dist = np.sqrt(np.sum((rgb - bg) ** 2, axis=-1)) / np.sqrt(3.0)
         bg_mask = _edge_connected((dist < tol) & (rgba[..., 3] > 0.01))
@@ -87,7 +89,7 @@ def remove_background(rgba: np.ndarray,
     alpha = rgba[..., 3].copy()
     alpha[bg_mask] = 0.0
 
-    # Μαλακή μετάβαση στο όριο (αφαιρεί "halo" από anti-aliasing)
+    # Soft transition at the boundary (removes anti-aliasing "halo")
     ring_px = max(1, int(round(feather_mm / 25.4 * dpi))) if feather_mm > 0 else 1
     k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * ring_px + 1, 2 * ring_px + 1))
     ring = (cv2.dilate(bg_mask.astype(np.uint8), k) > 0) & ~bg_mask

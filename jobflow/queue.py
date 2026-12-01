@@ -1,6 +1,6 @@
 """
-queue.py - Ουρά εργασιών (batch). Ένα worker thread, εργασίες με τις δικές τους
-ρυθμίσεις. Η λίστα αποθηκεύεται, οπότε ό,τι δεν τελείωσε ξαναεμφανίζεται.
+queue.py - Job queue (batch). One worker thread, jobs with their own
+settings. The list is persisted, so unfinished jobs reappear.
 """
 import os
 import threading
@@ -122,7 +122,7 @@ class JobQueue:
                 job.outputs = export_result(res, out)
                 c = estimate(res, copies=job.copies)
                 job.status, job.progress = "done", 1.0
-                job.message = f"OK · {c.price:.2f} €"
+                job.message = tr("OK · {price:.2f} €", price=c.price)
                 history.add({"mode": s.mode, "input": job.input, "output": out,
                              "size_mm": f"{res.width_mm:.0f}x{res.height_mm:.0f}",
                              "passes": len([x for x in res.separations if x.kind != 'cut']),

@@ -1,4 +1,4 @@
-"""storage.py - Αποθήκευση ρυθμίσεων/δεδομένων εφαρμογής."""
+"""storage.py - App settings/data storage."""
 import json
 import os
 
@@ -18,7 +18,7 @@ def load_json(name: str, default):
     except FileNotFoundError:
         return default
     except Exception:
-        # χαλασμένο αρχείο: κράτα αντίγραφο, ξεκίνα από την αρχή
+        # corrupted file: keep a copy, start fresh
         try:
             os.replace(p, p + ".bad")
         except OSError:

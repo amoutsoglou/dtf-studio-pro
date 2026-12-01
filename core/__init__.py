@@ -1,6 +1,6 @@
 """
-core - Πυρήνας επεξεργασίας εικόνας για DTF / UV DTF.
+core - Image processing core for DTF / UV DTF.
 
-Modules (εισάγονται ρητά, π.χ. `from core.masks import apply_choke`):
+Modules (imported explicitly, e.g. `from core.masks import apply_choke`):
   image_io, bg_removal, transform, halftone, masks, settings, pipeline
 """

@@ -1,8 +1,8 @@
 """
-pipeline.py - Από εικόνα + JobSettings σε στρώματα εκτύπωσης (Separations).
+pipeline.py - From image + JobSettings to print layers (Separations).
 
-Όλα τα στρώματα έχουν ΙΔΙΟ μέγεθος px (ίδιος καμβάς) ώστε να ευθυγραμμίζονται
-τέλεια στο RIP. Η σειρά της λίστας = σειρά εκτύπωσης.
+All layers have the SAME px size (same canvas) so they align perfectly
+in the RIP. List order = print order.
 """
 import os
 import time
@@ -18,6 +18,7 @@ from core.halftone import apply_halftone
 from core.masks import (apply_choke, apply_spread, sticker_shape, contour_paths,
                         fill_holes, mm_to_px, remove_specks)
 from core.settings import JobSettings, MODES
+from core.i18n import tr
 
 
 @dataclass
@@ -48,7 +49,7 @@ class PrintResult:
     height_px: int
     dpi: int
     separations: List[Separation]
-    art_rgba: np.ndarray                    # τελική εικόνα (χωρίς mirror) για προεπισκόπηση
+    art_rgba: np.ndarray                    # final image (no mirror) for preview
     art_mask: np.ndarray
     shape_mask: np.ndarray
     relief: object = None                   # relief.engine.ReliefResult
@@ -112,19 +113,19 @@ def _ht(cov, s: JobSettings, solid_above: float, min_dot=None):
 
 
 def _white_mask_from_alpha(alpha, s: JobSettings, soft: bool, sil_alpha=None):
-    """Λευκό από alpha: συμπαγές μέσα, halftone στις ημιδιάφανες άκρες (αν soft).
-    sil_alpha: alpha για το περίγραμμα του choke (αν η alpha είναι ήδη κουκκίδες)."""
+    """White from alpha: solid inside, halftone on semi-transparent edges (if soft).
+    sil_alpha: alpha for the choke outline (if alpha is already dots)."""
     if soft:
         m = _ht(alpha, s, 0.98)
     else:
         m = alpha > 0.5
     sil = alpha if sil_alpha is None else sil_alpha
-    # choke ΜΟΝΟ στο εξωτερικό περίγραμμα (όχι σε κάθε κουκκίδα -> αλλιώς χάνονται)
+    # choke ONLY on the outer outline (not on every dot -> otherwise they vanish)
     return m & apply_choke(sil > s.alpha_threshold, s.white_choke_mm, s.dpi)
 
 
 def _apply_retro(rgba: np.ndarray, s: JobSettings):
-    """Retro look: αντικαθιστά RGB με προσομοίωση 1-4 μελανιών. Επιστρέφει (rgba, RetroResult)."""
+    """Retro look: replaces RGB with a 1-4 ink simulation. Returns (rgba, RetroResult)."""
     from core.retro import apply_retro
     alpha = rgba[..., 3]
     rr = apply_retro(rgba[..., :3], s, s.dpi)
@@ -134,13 +135,13 @@ def _apply_retro(rgba: np.ndarray, s: JobSettings):
     if s.retro_print_paper:
         out[..., 3] = np.where(inside, 1.0, 0.0)
     else:
-        # χαρτί = υπόστρωμα/φιλμ: τυπώνονται μόνο οι κουκκίδες μελανιού
+        # paper = substrate/film: only the ink dots are printed
         out[..., 3] = np.where(inside & rr.ink_any, 1.0, 0.0)
     return out.astype(np.float32), rr
 
 
 def _varnish_texture(rgba: np.ndarray, region: np.ndarray, s: JobSettings) -> np.ndarray:
-    """Μάσκα υφής βερνικιού από μοτίβο (γραμμές/κύματα/κουκκίδες/κόκκος)."""
+    """Varnish texture mask from a pattern (lines/waves/dots/grain)."""
     from core.halftone import pattern_mask
     h, w = region.shape
     k = float(s.vtex_coverage) / 100.0
@@ -166,45 +167,45 @@ def build_print(src, s: JobSettings, back_src=None,
 
     def prog(msg, f):
         if progress:
-            progress(msg, f)
+            progress(tr(msg), f)
 
     if s.mode == "calib":
         from relief.calibration import calibration_layers
         return calibration_layers(s)
     if s.mode not in MODES:
-        raise ValueError(f"Άγνωστη λειτουργία: {s.mode}")
+        raise ValueError(tr("Unknown mode: {mode}", mode=s.mode))
 
-    prog("Φόρτωση εικόνας", 0.05)
+    prog("Loading image", 0.05)
     border = s.border_mm if s.border_style != "none" and s.mode in ("sticker", "sticker_relief") else 0.0
     rgba = _prepare(src, s, border + 1.0 if border > 0 else 0.0)
     h, w = rgba.shape[:2]
     if w * h > 400e6:
-        raise ValueError(f"Πολύ μεγάλη εικόνα ({w}x{h} px). Μείωσε DPI ή μέγεθος.")
+        raise ValueError(tr("Image too large ({w}x{h} px). Reduce DPI or size.", w=w, h=h))
     alpha = rgba[..., 3].copy()
     art = alpha > s.alpha_threshold
     if not art.any():
-        raise ValueError("Η εικόνα είναι εντελώς διάφανη (έλεγξε αφαίρεση φόντου / κατώφλι).")
+        raise ValueError(tr("The image is completely transparent (check background removal / threshold)."))
     if alpha.min() > 0.99 and s.mode in ("sticker", "sticker_relief", "dtf", "gang"):
-        warn.append("Η εικόνα δεν έχει διαφάνεια: θα τυπωθεί ολόκληρο το ορθογώνιο. "
-                    "Χρησιμοποίησε αφαίρεση φόντου αν χρειάζεται.")
+        warn.append(tr("The image has no transparency: the whole rectangle will be printed. "
+                       "Use background removal if needed."))
     orig_rgba = rgba
     retro = None
     if s.retro_enabled:
         prog("Retro look", 0.15)
         rgba, retro = _apply_retro(rgba, s)
-        stats_retro = {f"Μελάνι {i + 1} {hx}": round(c * 100, 1) for i, (hx, c) in
+        stats_retro = {f"Ink {i + 1} {hx}": round(c * 100, 1) for i, (hx, c) in
                        enumerate(zip(retro.inks, retro.coverage))}
     rgb = rgba[..., :3]
-    # alpha μελανιού: με retro είναι ήδη κουκκίδες (δεν ξαναγίνεται halftone)
+    # ink alpha: with retro it is already dots (no second halftone)
     ink_alpha = rgba[..., 3] if retro is not None else None
 
     seps: List[Separation] = []
     shape = art
     relief_res = None
 
-    # ---------------- DTF ρούχο / gang ----------------
+    # ---------------- DTF garment / gang ----------------
     if s.machine == "dtf" or s.mode in ("dtf", "gang"):
-        prog("Διαχωρισμός DTF", 0.3)
+        prog("DTF separation", 0.3)
         a = alpha.copy()
         if s.knockout_black:
             L = _lum(rgb)
@@ -219,24 +220,24 @@ def build_print(src, s: JobSettings, back_src=None,
         color = np.dstack([rgb, a_out]).astype(np.float32)
         seps.append(Separation("CMYK", "rgb", rgba=color, channel_key="CMYK"))
         if s.white_enabled:
-            # λευκό κάτω από κάθε κουκκίδα χρώματος· choke μόνο στο εξωτερικό περίγραμμα
+            # white under every colour dot; choke only on the outer outline
             sil = apply_choke(a > s.alpha_threshold, s.white_choke_mm, s.dpi)
             wm = (a_out > 0.5) & sil
             if not s.halftone_alpha and ink_alpha is None:
                 wm = remove_specks(wm, 0.02, s.dpi)
             seps.append(Separation("White", "spot", mask=wm, spot=s.spot_white,
                                    tint=s.white_tint / 100.0, channel_key="W",
-                                   note=f"{s.white_passes} πέρασμα(τα) στο RIP"))
+                                   note=tr("{n} pass(es) in the RIP", n=s.white_passes)))
         art = a_out > 0.5
         shape = art
 
-    # ---------------- Διπλή όψη ----------------
+    # ---------------- Double-sided ----------------
     elif s.mode == "double":
-        prog("Διπλή όψη", 0.3)
+        prog("Double-sided", 0.3)
         if back_src is None:
             back_src = s.back_path or None
         if back_src is None:
-            warn.append("Δεν δόθηκε πίσω εικόνα: χρησιμοποιείται η μπροστινή.")
+            warn.append(tr("No back image given: using the front one."))
             back = rgba.copy()
         else:
             back = _prepare(back_src, s.copy())
@@ -249,7 +250,7 @@ def build_print(src, s: JobSettings, back_src=None,
             wm = apply_choke(union, s.white_choke_mm, s.dpi)
             seps.append(Separation("White blocker", "spot", mask=wm, spot=s.spot_white,
                                    tint=s.white_tint / 100.0, channel_key="W",
-                                   note=f"{s.white_passes} πέρασμα(τα) στο RIP"))
+                                   note=tr("{n} pass(es) in the RIP", n=s.white_passes)))
         seps.append(Separation("Front CMYK", "rgb", rgba=rgba, channel_key="CMYK"))
         if s.varnish_enabled:
             vm = apply_spread(art, s.varnish_spread_mm, s.dpi)
@@ -257,10 +258,10 @@ def build_print(src, s: JobSettings, back_src=None,
                                    tint=s.varnish_tint / 100.0, channel_key="V"))
         shape = union
 
-    # ---------------- UV: αυτοκόλλητο / ανάγλυφο ----------------
+    # ---------------- UV: sticker / relief ----------------
     else:
         if border > 0:
-            prog("Σχήμα αυτοκόλλητου", 0.2)
+            prog("Sticker shape", 0.2)
             shape = sticker_shape(alpha, border, s.dpi, s.border_smooth_mm, s.alpha_threshold)
         else:
             shape = fill_holes(art) if s.mode != "photo_relief" else art
@@ -269,19 +270,19 @@ def build_print(src, s: JobSettings, back_src=None,
             if s.border_style == "white":
                 wm = apply_choke(shape, s.white_choke_mm, s.dpi)
             elif ink_alpha is not None:
-                # retro: λευκό μόνο κάτω από τις κουκκίδες μελανιού (χαρτί = υπόστρωμα)
+                # retro: white only under the ink dots (paper = substrate)
                 wm = (ink_alpha > 0.5) & apply_choke(art, s.white_choke_mm, s.dpi)
             else:
-                # halftone στις ημιδιάφανες άκρες (όπως DTF): μαλακή μετάβαση χωρίς «πλαστικό»
+                # halftone on semi-transparent edges (like DTF): soft transition without a "plastic" look
                 wm = _white_mask_from_alpha(alpha, s, s.white_soft_edges)
             seps.append(Separation("White", "spot", mask=wm, spot=s.spot_white,
                                    tint=s.white_tint / 100.0, channel_key="W",
-                                   note=f"{s.white_passes} πέρασμα(τα) στο RIP"))
+                                   note=tr("{n} pass(es) in the RIP", n=s.white_passes)))
         color = rgba.copy()
         if ink_alpha is not None:
             color[..., 3] = np.where(art, ink_alpha, 0)
         elif s.halftone_alpha:
-            # UV halftone: σκιές/glow σε κουκκίδες (AM/FM), σταθερή άκρη χωρίς feathering
+            # UV halftone: shadows/glow as dots (AM/FM), firm edge without feathering
             dots = _ht(alpha, s, 0.97)
             color[..., 3] = np.where(art, dots, 0)
         else:
@@ -289,29 +290,29 @@ def build_print(src, s: JobSettings, back_src=None,
         seps.append(Separation("CMYK", "rgb", rgba=color, channel_key="CMYK"))
 
         if s.is_relief:
-            prog("Υπολογισμός ανάγλυφου", 0.45)
+            prog("Computing relief", 0.45)
             from relief.engine import compute_relief
             relief_mask = art
             relief_res = compute_relief(orig_rgba, relief_mask, s.dpi, s)
             spot = s.spot_varnish if s.relief_ink == "varnish" else s.spot_white
-            tint = s.relief_tint / 100.0   # ίδιο % με τη βαθμονόμηση
+            tint = s.relief_tint / 100.0   # same % as the calibration
             n = len(relief_res.passes)
             for i, m in enumerate(relief_res.passes, 1):
                 seps.append(Separation(f"Relief {i:02d}/{n}", "spot", mask=m, spot=spot, tint=tint,
                                        channel_key=f"R{i}"))
             if relief_res.stats.get("max_height_mm", 0) <= 0:
-                warn.append("Το ανάγλυφο βγήκε μηδενικό: μείωσε το 'cut' ή άλλαξε πηγή ύψους.")
+                warn.append(tr("The relief came out empty: lower 'cut' or change the height source."))
 
         if s.vtex_enabled:
-            prog("Υφή βερνικιού", 0.7)
+            prog("Varnish texture", 0.7)
             tm = _varnish_texture(orig_rgba, art, s)
             npass = max(1, int(s.vtex_passes))
             for i in range(npass):
                 seps.append(Separation(f"Varnish texture {i + 1}/{npass}", "spot", mask=tm,
                                        spot=s.spot_varnish, tint=1.0, channel_key=f"T{i}",
-                                       note=f"μοτίβο {s.vtex_pattern}"))
+                                       note=tr("pattern {p}", p=s.vtex_pattern)))
             if not tm.any():
-                warn.append("Η υφή βερνικιού βγήκε κενή: αύξησε την κάλυψη.")
+                warn.append(tr("The varnish texture came out empty: increase the coverage."))
 
         if s.varnish_enabled:
             vbase = shape if s.border_style == "clear" else art
@@ -323,9 +324,9 @@ def build_print(src, s: JobSettings, back_src=None,
                 seps.append(Separation(nm, "spot", mask=vm, spot=s.spot_varnish,
                                        tint=s.varnish_tint / 100.0, channel_key=f"V{i}"))
 
-    # ---------------- Γραμμή κοπής ----------------
+    # ---------------- Cut line ----------------
     if s.cut_contour and s.mode in ("sticker", "sticker_relief"):
-        prog("Γραμμή κοπής", 0.85)
+        prog("Cut line", 0.85)
         seps.append(_cut_layer(shape, s, w))
 
     if s.mirror:
@@ -333,14 +334,14 @@ def build_print(src, s: JobSettings, back_src=None,
             if sp.kind != "cut":
                 _flip(sp)
 
-    # ---------------- Έλεγχοι ----------------
+    # ---------------- Checks ----------------
     for sp in seps:
         if sp.kind == "spot" and sp.mask is not None and not sp.mask.any():
-            warn.append(f"Το στρώμα '{sp.name}' είναι κενό.")
+            warn.append(tr("Layer '{name}' is empty.", name=sp.name))
     if s.white_choke_mm > 0.6:
-        warn.append("Μεγάλο choke λευκού (>0.6mm): μπορεί να φαίνονται άκρες χωρίς λευκό.")
+        warn.append(tr("Large white choke (>0.6mm): edges without white may be visible."))
     if s.dpi < 300:
-        warn.append("DPI < 300: χαμηλή ποιότητα εκτύπωσης.")
+        warn.append(tr("DPI < 300: low print quality."))
 
     stats = {
         "time_s": round(time.time() - t0, 2),
@@ -349,7 +350,7 @@ def build_print(src, s: JobSettings, back_src=None,
     }
     if retro is not None:
         stats["retro_coverage_pct"] = stats_retro
-    prog("Έτοιμο", 1.0)
+    prog("Done", 1.0)
     return PrintResult(s, w, h, s.dpi, seps, rgba, art, shape, relief_res, warn, stats)
 
 
@@ -357,14 +358,14 @@ def build_print(src, s: JobSettings, back_src=None,
 
 def export_result(res: PrintResult, out_pdf: str, layout: Optional[str] = None,
                   pngs: Optional[bool] = None) -> List[str]:
-    """Γράφει PDF για Flexi (+ προαιρετικά PNG ανά στρώμα). Επιστρέφει αρχεία."""
+    """Writes a PDF for Flexi (+ optional PNG per layer). Returns the files."""
     from rip_export.pdf import Layer, write_layers_pdf
     s = res.settings
     layout = layout or s.layout
     layers = [Layer(name=sp.name, kind=sp.kind, rgba=sp.rgba, mask=sp.mask, spot=sp.spot,
                     tint=sp.tint, paths_mm=sp.paths_mm, channel_key=sp.channel_key)
               for sp in res.separations]
-    # Spot tint override από τη φόρμα Έξοδος (αν >0 κρατά το Flexi Ink Manager αυτό)
+    # Spot tint override from the Output form (if >0 Flexi Ink Manager keeps this)
     if s.spot_white_override_pct > 0:
         for L in layers:
             if L.kind == "spot" and L.spot == s.spot_white:
@@ -407,7 +408,7 @@ def export_pngs(res: PrintResult, folder: str) -> List[str]:
 
 def composite_preview(res: PrintResult, max_side: int = 1000, show_white=True,
                       show_varnish=True, film=(0.82, 0.84, 0.88)) -> np.ndarray:
-    """Προεπισκόπηση όπως φαίνεται το τελικό (χωρίς mirror). RGB uint8."""
+    """Preview of the final result (no mirror). RGB uint8."""
     h, w = res.height_px, res.width_px
     sc = min(1.0, max_side / max(h, w))
     nw, nh = max(1, int(w * sc)), max(1, int(h * sc))
@@ -420,7 +421,7 @@ def composite_preview(res: PrintResult, max_side: int = 1000, show_white=True,
 
     img = np.empty((nh, nw, 3), np.float32)
     img[:] = film
-    # checker για διαφανές φιλμ
+    # checker for transparent film
     yy, xx = np.mgrid[0:nh, 0:nw]
     chk = ((yy // 12 + xx // 12) % 2).astype(np.float32)[..., None]
     img = img * (0.94 + 0.06 * chk)

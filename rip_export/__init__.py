@@ -1,5 +1,5 @@
 """
-rip_export - Εξαγωγή για RIP (Flexi / Grando).
-  pdf.py       : δικός μας PDF writer (Separation spots, stencil masks, overprint, OCG layers)
-  gang.py      : nesting σε ρολό (MaxRects, με περιστροφή)
+rip_export - Export for RIP (Flexi / Grando).
+  pdf.py       : custom PDF writer (Separation spots, stencil masks, overprint, OCG layers)
+  gang.py      : roll nesting (MaxRects, with rotation)
 """

@@ -1,5 +1,5 @@
 """
-transform.py - Γεωμετρικοί μετασχηματισμοί.
+transform.py - Geometric transformations.
 """
 import numpy as np
 import cv2
@@ -13,7 +13,7 @@ def _resize(arr: np.ndarray, w: int, h: int) -> np.ndarray:
     shrink = w < arr.shape[1]
     interp = cv2.INTER_AREA if shrink else cv2.INTER_LANCZOS4
     if arr.ndim == 3 and arr.shape[2] == 4:
-        # premultiplied resize για σωστές άκρες
+        # premultiplied resize for correct edges
         a = arr[..., 3:4]
         pm = np.concatenate([arr[..., :3] * a, a], axis=2)
         out = cv2.resize(pm, (w, h), interpolation=interp)

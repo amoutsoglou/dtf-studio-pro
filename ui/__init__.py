@@ -1,1 +1,1 @@
-"""ui - Γραφικό περιβάλλον (tkinter)."""
+"""ui - Graphical user interface (tkinter)."""

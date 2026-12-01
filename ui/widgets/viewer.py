@@ -1,7 +1,7 @@
 """
-viewer.py - Canvas εικόνας με zoom (ροδέλα, γύρω από τον δείκτη), pan (σύρσιμο),
-διπλό κλικ = προσαρμογή, χάρακες σε mm και ένδειξη θέσης.
-Κρατά την αρχική εικόνα και αποδίδει μόνο το ορατό κομμάτι (γρήγορο σε μεγάλες εικόνες).
+viewer.py - Image canvas with zoom (mouse wheel, around the pointer), pan (drag),
+double click = fit, mm rulers and position readout.
+Keeps the original image and renders only the visible part (fast on large images).
 """
 import tkinter as tk
 import numpy as np
@@ -12,9 +12,9 @@ class ImageViewer(tk.Canvas):
     def __init__(self, parent, bg="#2a2c31", **kw):
         super().__init__(parent, bg=bg, highlightthickness=0, **kw)
         self.img = None            # PIL Image
-        self.mm_per_px = None      # για ένδειξη θέσης σε mm
+        self.mm_per_px = None      # for position readout in mm
         self.zoom = 1.0
-        self.ox = self.oy = 0.0    # θέση εικόνας (canvas px) του pixel (0,0)
+        self.ox = self.oy = 0.0    # canvas position (px) of image pixel (0,0)
         self._tk = None
         self._drag = None
         self._fit_pending = True
@@ -42,7 +42,7 @@ class ImageViewer(tk.Canvas):
         if keep_view and same:
             self._render()
         elif keep_view and old and self.winfo_width() > 1:
-            # νέα ανάλυση ίδιας εικόνας: κράτα την ίδια οπτική θέση
+            # new resolution of the same image: keep the same view
             f = old[0] / arr.size[0]
             self.zoom *= f
             self._render()
@@ -122,7 +122,7 @@ class ImageViewer(tk.Canvas):
             return
         cw, ch = self.winfo_width(), self.winfo_height()
         w, h = self.img.size
-        # ορατό τμήμα σε συντεταγμένες εικόνας
+        # visible region in image coordinates
         x0 = max(0, int((0 - self.ox) / self.zoom))
         y0 = max(0, int((0 - self.oy) / self.zoom))
         x1 = min(w, int((cw - self.ox) / self.zoom) + 2)
@@ -138,6 +138,6 @@ class ImageViewer(tk.Canvas):
         crop = crop.resize((tw, th), res)
         self._tk = ImageTk.PhotoImage(crop)
         self.create_image(self.ox + x0 * self.zoom, self.oy + y0 * self.zoom, image=self._tk, anchor="nw")
-        # περίγραμμα εικόνας
+        # image border
         self.create_rectangle(self.ox, self.oy, self.ox + w * self.zoom, self.oy + h * self.zoom,
                               outline="#55585f")

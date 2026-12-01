@@ -1,4 +1,4 @@
-"""history.py - Ιστορικό εργασιών (τελευταίες 200)."""
+"""history.py - Job history (last 200)."""
 import csv
 import time
 from typing import List, Dict

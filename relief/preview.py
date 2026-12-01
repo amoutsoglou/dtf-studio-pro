@@ -1,12 +1,12 @@
 """
-preview.py - Προεπισκόπηση ανάγλυφου.
+preview.py - Relief preview.
 
-- render_3d    : κεκλιμένη 3D όψη (painter's algorithm, z-buffer ανά στήλη),
-                 φωτισμός Blinn-Phong, γυαλιστερό βερνίκι, ρυθμιζόμενη γωνία/φως/υπερβολή.
-- render_shaded: κάτοψη με φωτισμό (σαν φωτογραφία του τελικού)
-- render_levels: χρωματικός χάρτης περασμάτων + ισοϋψείς
-- render_section: τομή (προφίλ ύψους) σε μια γραμμή, σε mm
-Όλα επιστρέφουν RGB uint8.
+- render_3d    : tilted 3D view (painter's algorithm, per-column z-buffer),
+                 Blinn-Phong lighting, glossy varnish, adjustable angle/light/exaggeration.
+- render_shaded: lit top view (like a photo of the final print)
+- render_levels: colour map of passes + contour lines
+- render_section: cross-section (height profile) along one row, in mm
+All return RGB uint8.
 """
 import numpy as np
 import cv2
@@ -44,7 +44,7 @@ def _shade(rgb, mask, z_px, light_az=135.0, light_el=40.0, gloss=0.6, film=(0.93
     spec = gloss * np.power(ndh, 60) * (z_px > 0.05)
     base = np.where(mask[..., None], rgb, np.array(film, np.float32))
     col = base * (0.35 + 0.75 * ndl[..., None]) + spec[..., None]
-    # ambient occlusion: κοιλότητες πιο σκούρες
+    # ambient occlusion: cavities darker
     ao = z_px - cv2.GaussianBlur(z_px, (0, 0), 4)
     col *= np.clip(1 + ao[..., None] * 0.04, 0.75, 1.1)
     return np.clip(col, 0, 1)
@@ -63,8 +63,8 @@ def render_shaded(rgba, mask, height_mm, dpi, exaggeration=3.0, max_side=900,
 def render_3d(rgba, mask, height_mm, dpi, tilt_deg=55.0, exaggeration=4.0,
               max_side=800, light_az=135.0, light_el=40.0, bg=(38, 40, 46)):
     """
-    Κεκλιμένη όψη. tilt 0 = κάτοψη, 70 = πολύ πλάγια.
-    Το exaggeration μεγεθύνει το ύψος (0.5mm σε 10cm δεν φαίνεται αλλιώς).
+    Tilted view. tilt 0 = top view, 70 = very oblique.
+    exaggeration scales the height (0.5mm over 10cm is not visible otherwise).
     """
     rgb, s = _fit(rgba[..., :3].astype(np.float32), max_side)
     m, _ = _fit(mask, max_side)
@@ -76,21 +76,21 @@ def render_3d(rgba, mask, height_mm, dpi, tilt_deg=55.0, exaggeration=4.0,
 
     t = np.deg2rad(np.clip(tilt_deg, 0, 80))
     cy, sy = np.cos(t), np.sin(t)
-    ytop = (np.arange(h)[:, None] * cy - z * sy)  # προβολή επιφάνειας
+    ytop = (np.arange(h)[:, None] * cy - z * sy)  # surface projection
     off = int(np.ceil(max(0.0, -ytop.min()))) + 4
     out_h = int(np.ceil(h * cy)) + off + 6
     out = np.empty((out_h, w, 3), np.float32)
     out[:] = np.array(bg, np.float32) / 255.0
-    # πλαϊνό τοίχωμα: σκουρότερη εκδοχή του χρώματος
+    # side wall: darker version of the colour
     wall = col * 0.55
     xs = np.arange(w)
     prev_top = np.full(w, np.inf)
-    # από πίσω (y=0) προς τα μπρος, κάθε γραμμή καλύπτει τις προηγούμενες
+    # back (y=0) to front, each row covers the previous ones
     for y in range(h):
         top = np.floor(ytop[y] + off).astype(np.int32)
         base = int(np.floor(y * cy + off))
         top = np.clip(top, 0, out_h - 1)
-        # τοίχωμα από την κορυφή αυτής της γραμμής ως τη βάση (μόνο όπου υπάρχει ύψος)
+        # wall from the top of this row down to the base (only where there is height)
         span = np.clip(base - top, 0, None)
         if y < h - 1:
             nxt = np.floor(ytop[y + 1] + off).astype(np.int32)
@@ -105,7 +105,7 @@ def render_3d(rgba, mask, height_mm, dpi, tilt_deg=55.0, exaggeration=4.0,
             out[ii[ok], jj[ok]] = np.repeat(wall[y], sel.sum(1), axis=0)[ok]
         out[top, xs] = col[y]
         prev_top = top
-    # σκιά πίσω/κάτω από το φιλμ για βάθος
+    # shadow behind/under the film for depth
     out = (np.clip(out, 0, 1) * 255).astype(np.uint8)
     return out
 
@@ -141,7 +141,7 @@ def render_levels(levels, mask, n, max_side=900, contour=True):
 
 
 def render_section(height_mm, row_frac, dpi, width=900, height=220, um_per_pass=None):
-    """Τομή κατά μήκος μιας γραμμής (row_frac 0..1). Άξονας y σε mm."""
+    """Cross-section along one row (row_frac 0..1). Y axis in mm."""
     h, w = height_mm.shape
     r = int(np.clip(row_frac, 0, 1) * (h - 1))
     prof = height_mm[r]
@@ -155,7 +155,7 @@ def render_section(height_mm, row_frac, dpi, width=900, height=220, um_per_pass=
     for x in range(width):
         img[ys[x]:height - pad, x] = (120, 170, 230)
         img[max(0, ys[x] - 1):ys[x] + 1, x] = (20, 60, 140)
-    # γραμμές περασμάτων
+    # pass lines
     if um_per_pass:
         step = um_per_pass / 1000.0
         k = 1

@@ -1,5 +1,5 @@
 """
-ai - Βοηθός AI (Ollama / 9router / OpenAI-compatible) χωρίς εξωτερικές βιβλιοθήκες.
-  client.py  : ρυθμίσεις + HTTP (urllib), streaming
-  advisor.py : ανάλυση εικόνας -> προτεινόμενες ρυθμίσεις (τοπικά + AI)
+ai - AI assistant (Ollama / 9router / OpenAI-compatible) without external libraries.
+  client.py  : settings + HTTP (urllib), streaming
+  advisor.py : image analysis -> suggested settings (local rules + AI)
 """

@@ -1,18 +1,19 @@
 """
-calibration.py - Δοκιμαστικό βαθμονόμησης ύψους + calibration charts.
+calibration.py - Relief height calibration test + calibration charts.
 
-Τυπώνει N τετράγωνα: το τετράγωνο k παίρνει k περάσματα βερνικιού.
-Μετράς το ύψος με παχύμετρο/μικρόμετρο και η fit_um_per_pass() βγάζει
-µm/πέρασμα (γραμμική παλινδρόμηση μέσω 0, αγνοεί αποτυχημένες μετρήσεις).
+Prints N squares: square k gets k varnish passes.
+Measure the height with a caliper/micrometer and fit_um_per_pass() derives
+µm/pass (linear regression through 0, ignores failed measurements).
 
-(Ο εκτυπωτής παίρνει από το PDF μόνο μάσκες/περάσματα· ταχύτητα, λάμπα UV κ.λπ.
-ρυθμίζονται στο Flexi. Γι' αυτό η δοκιμή αλλάζει ΜΟΝΟ τον αριθμό περασμάτων.)
+(The printer takes only masks/passes from the PDF; speed, UV lamp etc.
+are set in Flexi. That is why the test changes ONLY the number of passes.)
 """
 import numpy as np
 import cv2
 from typing import List, Sequence, Tuple, Optional
 from dataclasses import dataclass
 
+from core.i18n import tr
 from core.masks import mm_to_px
 
 
@@ -37,7 +38,7 @@ def calibration_layers(s):
         x1, y1 = int(round(x0 + sq)), int(round(y0 + sq))
         levels[y0:y1, x0:x1] = k
         boxes.append((k, x0, y0, x1, y1))
-        # ετικέτα (μαύρο CMYK) πάνω από το τετράγωνο
+        # label (CMYK black) above the square
         txt = f"{k}"
         fs = max(0.5, label / 30.0)
         th = max(1, int(label / 12))
@@ -55,7 +56,7 @@ def calibration_layers(s):
         seps.append(Separation(f"Relief {k:02d}/{n}", "spot", mask=levels >= k, spot=spot,
                                tint=s.relief_tint / 100.0, channel_key=f"R{k}"))
 
-    class _R:  # ελαφρύ ReliefResult για προεπισκόπηση
+    class _R:  # lightweight ReliefResult for preview
         pass
     rr = _R()
     rr.levels, rr.n_passes, rr.um_per_pass = levels, n, float(s.um_per_pass)
@@ -63,20 +64,20 @@ def calibration_layers(s):
     rr.passes = [sp.mask for sp in seps[1:]]
     rr.stats = {"passes": n, "max_height_mm": n * s.um_per_pass / 1000.0}
     res = PrintResult(s, w, h, s.dpi, seps, rgba, mask, mask, rr,
-                      ["Βαθμονόμηση: τύπωσε, μέτρησε κάθε τετράγωνο και βάλε τις τιμές στο εργαλείο."],
+                      [tr("Calibration: print, measure each square and enter the values in the tool.")],
                       {"boxes": boxes})
     return res
 
 
 def fit_um_per_pass(measurements: Sequence[Tuple[int, float]]) -> Tuple[float, float, List[int]]:
     """
-    measurements: [(περάσματα, ύψος_mm), ...]  (ύψος πάνω από την επιφάνεια)
-    Επιστρέφει (µm/πέρασμα, R², ύποπτα σημεία).
-    Αφαιρεί outliers (>2.5 MAD) και ξανακάνει fit.
+    measurements: [(passes, height_mm), ...]  (height above the surface)
+    Returns (µm/pass, R², suspicious points).
+    Removes outliers (>2.5 MAD) and fits again.
     """
     pts = [(int(k), float(v)) for k, v in measurements if k and v is not None and v > 0]
     if not pts:
-        raise ValueError("Δεν υπάρχουν μετρήσεις")
+        raise ValueError(tr("No measurements"))
     k = np.array([p[0] for p in pts], np.float64)
     hmm = np.array([p[1] for p in pts], np.float64)
 
@@ -89,7 +90,7 @@ def fit_um_per_pass(measurements: Sequence[Tuple[int, float]]) -> Tuple[float, f
     bad = np.abs(res) > 2.5 * 1.4826 * mad
     if bad.any() and (~bad).sum() >= 2:
         a = fit(k[~bad], hmm[~bad])
-        # ξανά έλεγχος με το καθαρό fit (σχετικό σφάλμα > 25%)
+        # re-check against the clean fit (relative error > 25%)
         bad = np.abs(hmm - a * k) > 0.25 * a * k + 0.005
     pred = a * k
     ss_res = ((hmm - pred) ** 2).sum()

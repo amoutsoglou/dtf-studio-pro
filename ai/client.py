@@ -1,10 +1,10 @@
 """
-client.py - Σύνδεση με LLM.
+client.py - LLM connection.
 
 Providers:
   ollama  : http://localhost:11434   (/api/chat, NDJSON streaming)
   9router : http://localhost:20128/v1 (OpenAI-compatible)
-  openai  : οποιοδήποτε OpenAI-compatible endpoint (/chat/completions, SSE)
+  openai  : any OpenAI-compatible endpoint (/chat/completions, SSE)
 """
 import json
 import os
@@ -69,10 +69,10 @@ def _req(url, body: Optional[dict], cfg: AIConfig, method=None):
             msg = ""
         raise AIError(f"HTTP {e.code}: {msg}")
     except urllib.error.URLError as e:
-        raise AIError(f"Δεν υπάρχει σύνδεση με {cfg.base_url} ({e.reason}). "
-                      f"Τρέχει ο server ({cfg.provider});")
+        raise AIError(f"No connection to {cfg.base_url} ({e.reason}). "
+                      f"Is the server running ({cfg.provider});")
     except TimeoutError:
-        raise AIError("Λήξη χρόνου αναμονής")
+        raise AIError("Timeout")
 
 
 def _is_ollama(cfg):
@@ -105,7 +105,7 @@ def _messages(msgs: List[dict], image_png: Optional[bytes], ollama: bool) -> Lis
 
 def chat_stream(cfg: AIConfig, msgs: List[dict], image_png: Optional[bytes] = None,
                 json_mode: bool = False, stop: Optional[Callable[[], bool]] = None) -> Iterator[str]:
-    """Παράγει κομμάτια κειμένου καθώς έρχονται."""
+    """Yields text chunks as they arrive."""
     base = cfg.base_url.rstrip("/")
     if _is_ollama(cfg):
         body = {"model": cfg.model, "messages": _messages(msgs, image_png, True), "stream": True,
@@ -157,7 +157,7 @@ def chat(cfg: AIConfig, msgs: List[dict], image_png: Optional[bytes] = None, jso
 
 
 def extract_json(text: str) -> dict:
-    """Βρίσκει το πρώτο έγκυρο JSON object μέσα στο κείμενο (και σε ```json blocks)."""
+    """Finds the first valid JSON object in the text (including ```json blocks)."""
     t = text.strip()
     try:
         return json.loads(t)
@@ -176,4 +176,4 @@ def extract_json(text: str) -> dict:
                     return json.loads(t[start:i + 1])
                 except Exception:
                     start = -1
-    raise AIError("Η απάντηση δεν περιέχει έγκυρο JSON")
+    raise AIError("Response does not contain valid JSON")

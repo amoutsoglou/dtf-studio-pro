@@ -1,6 +1,6 @@
 """
-materials.py - Υλικά: κάθε υλικό = αλλαγές ρυθμίσεων + κόστος υποστρώματος.
-Ο χρήστης μπορεί να προσθέσει/αλλάξει υλικά (αποθηκεύονται στο materials.json).
+materials.py - Materials: each material = settings overrides + substrate cost.
+The user can add/change materials (stored in materials.json).
 """
 from dataclasses import dataclass, field, asdict
 from typing import Dict, List
@@ -13,36 +13,36 @@ class Material:
     name: str
     machine: str = "uv"                  # uv / dtf
     overrides: Dict = field(default_factory=dict)
-    cost_per_m2: float = 0.0             # € υποστρώματος/φιλμ ανά m²
+    cost_per_m2: float = 0.0             # € substrate/film per m²
     note: str = ""
 
 
 DEFAULT_MATERIALS: List[Material] = [
     Material("UV DTF A+B film", "uv",
              {"white_choke_mm": 0.18, "white_passes": 2, "varnish_tint": 70.0, "mirror": False},
-             18.0, "Αυτοκόλλητα UV DTF. Κόλλα στο A-film, μεταφορά με B-film."),
-    Material("Ακρυλικό διάφανο", "uv",
+             18.0, "Self-adhesive UV DTF. Glue on A-film, transfer with B-film."),
+    Material("Clear acrylic", "uv",
              {"white_choke_mm": 0.25, "white_passes": 2, "varnish_tint": 70.0},
-             0.0, "Διπλή όψη ή πίσω εκτύπωση. Primer αν δεν πιάνει."),
-    Material("Γυαλί", "uv",
+             0.0, "Double-sided or back printing. Primer if it does not stick."),
+    Material("Glass", "uv",
              {"white_choke_mm": 0.25, "white_passes": 3, "varnish_tint": 60.0},
-             0.0, "Primer απαραίτητο."),
-    Material("Ξύλο / MDF", "uv",
+             0.0, "Primer required."),
+    Material("Wood / MDF", "uv",
              {"white_choke_mm": 0.10, "white_passes": 1, "varnish_tint": 80.0},
-             0.0, "Λευκό μόνο σε σκούρο ξύλο."),
-    Material("Δέρμα / PU", "uv",
+             0.0, "White only on dark wood."),
+    Material("Leather / PU", "uv",
              {"white_choke_mm": 0.12, "white_passes": 1, "varnish_tint": 60.0},
-             0.0, "Μαλακό μελάνι αν υπάρχει."),
-    Material("Μέταλλο (αλουμίνιο)", "uv",
+             0.0, "Soft ink if available."),
+    Material("Metal (aluminium)", "uv",
              {"white_choke_mm": 0.15, "white_passes": 2, "varnish_tint": 70.0},
-             0.0, "Primer, καθάρισμα με ισοπροπανόλη."),
-    Material("DTF PET film (βαμβάκι)", "dtf",
+             0.0, "Primer, clean with isopropyl alcohol."),
+    Material("DTF PET film (cotton)", "dtf",
              {"white_choke_mm": 0.15, "white_passes": 1, "mirror": True, "knockout_black": False},
-             6.0, "Ρολό 60cm, σκόνη TPU."),
-    Material("DTF σε σκούρο ύφασμα", "dtf",
+             6.0, "60cm roll, TPU powder."),
+    Material("DTF on dark fabric", "dtf",
              {"white_choke_mm": 0.15, "white_passes": 1, "mirror": True, "knockout_black": True,
               "knockout_level": 0.10},
-             6.0, "Knockout μαύρου για μαλακό τελείωμα."),
+             6.0, "Black knockout for softer hand feel."),
 ]
 
 

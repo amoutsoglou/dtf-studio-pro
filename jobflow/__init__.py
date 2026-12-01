@@ -1,8 +1,8 @@
 """
-jobflow - Ροή εργασίας.
-  storage.py   : φάκελος %APPDATA%/DTF_Studio_Pro + ασφαλές JSON
-  materials.py : προεπιλογές υλικών (ρυθμίσεις + κόστος)
-  cost.py      : κοστολόγηση από πραγματική κάλυψη μελανιού
-  queue.py     : ουρά εργασιών (thread) με κατάσταση στον δίσκο
-  history.py   : ιστορικό εργασιών
+jobflow - Job workflow.
+  storage.py   : %APPDATA%/DTF_Studio_Pro folder + safe JSON
+  materials.py : material presets (settings + cost)
+  cost.py      : costing from actual ink coverage
+  queue.py     : job queue (thread) with state persisted on disk
+  history.py   : job history
 """

@@ -1,7 +1,7 @@
 """
-threads.py - Ασφαλής επικοινωνία worker threads -> tkinter.
-Τα threads ΔΕΝ αγγίζουν το tkinter: βάζουν συναρτήσεις στην ουρά με post(),
-και το main thread τις εκτελεί κάθε 30ms (start_pump).
+threads.py - Safe communication from worker threads to tkinter.
+Threads do NOT touch tkinter: they queue functions with post(),
+and the main thread runs them every 30ms (start_pump).
 """
 import queue
 import traceback
